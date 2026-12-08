@@ -110,7 +110,7 @@
 </head>
 <body>
 <header class="top">
-  <div class="row"><h1 id="title">504 Check-ins</h1><div class="who" id="who"></div></div>
+  <div class="row"><h1 id="title">Student Tracker</h1><div class="who" id="who"></div></div>
   <nav id="nav"></nav>
 </header>
 <main id="main"><p class="empty">Loading…</p></main>
@@ -369,10 +369,10 @@ function render() {
     add(main, h('div', { class: 'card' }, h('h2', null, 'You do not have access yet'),
       D.error === 'NOT_SIGNED_IN'
         ? h('p', null, 'Please sign in with your school Google account, then reload this page.')
-        : h('p', null, 'The account ', h('b', null, D.email), ' has not been added. Ask your 504 coordinator to add your school email address.')));
+        : h('p', null, 'The account ', h('b', null, D.email), ' has not been added. Ask your Student Tracker coordinator to add your school email address.')));
     return;
   }
-  document.getElementById('title').textContent = D.school + ' · 504 Check-ins';
+  document.getElementById('title').textContent = D.school + ' · Student Tracker';
   document.getElementById('who').textContent = D.me.name + ' · ' + D.me.role;
   var mine = D.requests.filter(function (q) { return q.teacher === D.me.email && q.status === 'Pending'; });
   var isTeam = teamStudents().length > 0 || D.canAddStudents;
@@ -428,7 +428,7 @@ function viewMine() {
             h('td', { class: 'num' }, h('button', { class: 'btn', onclick: function () { go('form', { requestId: q.id, studentId: q.studentId }); } }, 'Respond')));
         }))))
         : h('p', { class: 'empty' }, 'You are all caught up. Thank you!')),
-    myStudents.length ? h('div', { class: 'card' }, h('h3', null, 'My students with 504 plans'),
+    myStudents.length ? h('div', { class: 'card' }, h('h3', null, 'My students'),
       h('div', { class: 'tablewrap' }, h('table', null,
         h('thead', null, h('tr', null, h('th', null, 'Student'), h('th', null, 'Grade'), h('th', null, 'Accommodations'), h('th'))),
         h('tbody', null, myStudents.map(function (st) {
@@ -565,7 +565,7 @@ function sendDialog(ids) {
   var sts = ids.map(student).filter(Boolean);
   var teacherBoxes = [];
   var one = sts.length === 1 ? sts[0] : null;
-  var note = h('textarea', { maxlength: 1000, placeholder: 'Example: 504 meeting is next Thursday — anything we should know?' });
+  var note = h('textarea', { maxlength: 1000, placeholder: 'Example: The team meeting is next Thursday — anything we should know?' });
   var total = 0;
   sts.forEach(function (x) { total += x.teachers.length; });
   var body = h('div', null,
@@ -654,7 +654,7 @@ function viewStudent() {
       h('button', { class: 'btn plain', onclick: function () { csv(rs, st.name); } }, 'Download CSV'),
       h('button', { class: 'btn plain', onclick: function () { window.print(); } }, 'Print report')),
     h('h2', null, st.name),
-    h('p', { class: 'sub' }, (st.grade ? 'Grade ' + st.grade + ' · ' : '') + '504 progress report' + (st.active ? '' : ' · Inactive'),
+    h('p', { class: 'sub' }, (st.grade ? 'Grade ' + st.grade + ' · ' : '') + 'Progress report' + (st.active ? '' : ' · Inactive'),
       h('span', { class: 'printonly' }, 'Printed ' + dayY(new Date().toISOString()) + ' · Confidential student record')),
     h('div', { class: 'tiles' },
       h('div', { class: 'tile' }, h('div', { class: 'n' }, fmt(x.avg)), h('div', { class: 'l' }, 'Latest average (1–5)')),
@@ -729,7 +729,7 @@ function csv(responses, name) {
     lines.push([r.at.slice(0, 10), st ? st.name : '', staffName(r.teacher), r.subject, r.average]
       .concat(D.areas.map(function (a) { return r.ratings[a] || ''; }), [r.strengths, r.weaknesses, r.otherSupports, r.grade, r.followUp ? 'Yes' : 'No', acc]).map(cell).join(','));
   });
-  var a = h('a', { href: 'data:text/csv;charset=utf-8,' + encodeURIComponent(lines.join('\r\n')), download: '504 check-ins - ' + name + '.csv' });
+  var a = h('a', { href: 'data:text/csv;charset=utf-8,' + encodeURIComponent(lines.join('\r\n')), download: 'Student Tracker - ' + name + '.csv' });
   document.body.appendChild(a); a.click(); a.remove();
 }
 

@@ -1,4 +1,4 @@
-# 504 Check-ins
+# Student Tracker
 
 A simple replacement for the shared Google Doc that special ed teachers use to collect information from gen ed teachers about students with 504 plans: the **strengths** and **weaknesses** teachers are seeing, and which **accommodations** they are using.
 
@@ -18,17 +18,17 @@ Everything runs inside your school Google account (one Google Sheet + Apps Scrip
 
 ## Install (about 10 minutes, once)
 
-1. Create a new **Google Sheet** in your school account. Name it e.g. "504 Check-ins (data)". **Do not share it** — it will hold all the data.
+1. Create a new **Google Sheet** in your school account. Name it e.g. "Student Tracker (data)". **Do not share it** — it will hold all the data.
 2. In the sheet: **Extensions → Apps Script**.
 3. Delete what is in `Code.gs` and paste in the contents of [`Code.gs`](Code.gs) from this repository.
 4. Click **+ → HTML**, name the file exactly `App`, and paste in the contents of [`App.html`](App.html). Save.
-5. Reload the spreadsheet. A **504 Check-ins** menu appears. Choose **1. Set up** and approve the permission prompt. (This creates the tabs, makes you the Admin, and turns on the 7 a.m. daily automation.)
+5. Reload the spreadsheet. A **Student Tracker** menu appears. Choose **1. Set up** and approve the permission prompt. (This creates the tabs, makes you the Admin, and turns on the 7 a.m. daily automation.)
 6. Back in Apps Script: **Deploy → New deployment → Web app** with
    - *Execute as*: **Me**
    - *Who has access*: **Anyone within (your school domain)**
 
-   Click Deploy and open the web app link once. That link is what you share with staff (it is also under **504 Check-ins → 2. Show web app link**).
-7. Optional: **504 Check-ins → Load sample data** to try it with made-up students, then **Remove sample data**.
+   Click Deploy and open the web app link once. That link is what you share with staff (it is also under **Student Tracker → 2. Show web app link**).
+7. Optional: **Student Tracker → Load sample data** to try it with made-up students, then **Remove sample data**.
 
 To update later, paste the new files over the old ones and choose **Deploy → Manage deployments → Edit → Version: New version** (this keeps the same link).
 
@@ -54,7 +54,7 @@ Adding a student and typing teacher or team emails automatically gives those peo
 
 - **"You do not have access yet"** — the email shown has not been added, or the person is signed in to a personal Google account. If someone is signed in to several Google accounts at once, have them use a window with only the school account.
 - **Emails have no link / "web app link is not known"** — open the web app once as the owner, or paste the link into *Settings → Web app link*.
-- **No reminders are going out** — run **504 Check-ins → 1. Set up** again (re-creates the daily timer) and check *Pause automation* is "No". Nothing is sent on weekends.
+- **No reminders are going out** — run **Student Tracker → 1. Set up** again (re-creates the daily timer) and check *Pause automation* is "No". Nothing is sent on weekends.
 
 ## For developers
 

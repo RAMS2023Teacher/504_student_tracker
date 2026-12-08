@@ -1,5 +1,5 @@
 /**
- * 504 Check-ins — a Google Sheets + Apps Script web app.
+ * Student Tracker — a Google Sheets + Apps Script web app.
  *
  * Special ed teachers / case managers / paras ask gen ed teachers what they are seeing:
  * strengths, weaknesses, and which accommodations they are using.
@@ -46,7 +46,7 @@ const MAX_TEXT = 4000;
 // ---------------------------------------------------------------------------
 
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu('504 Check-ins')
+  SpreadsheetApp.getUi().createMenu('Student Tracker')
     .addItem('1. Set up (safe to run again)', 'setup')
     .addItem('2. Show web app link', 'showAppUrl')
     .addSeparator()
@@ -61,7 +61,7 @@ function onOpen() {
 function setup() {
   setupCore_();
   installTrigger_();
-  SpreadsheetApp.getUi().alert('504 Check-ins is set up.\n\n' +
+  SpreadsheetApp.getUi().alert('Student Tracker is set up.\n\n' +
     'You are listed as Admin on the Staff tab.\n' +
     'Next: Deploy > New deployment > Web app (Execute as: Me, Access: Anyone within your school domain), ' +
     'then open the link once.\n\nKeep this spreadsheet private - share the web app link, not the sheet.');
@@ -116,8 +116,8 @@ function showAppUrl() {
 
 function sendTestEmail() {
   const me = Session.getEffectiveUser().getEmail();
-  sendMail_(me, '504 Check-ins test email',
-    emailShell_('Test email', '<p>Email is working. Teachers will get messages that look like this.</p>', appUrl_(), 'Open 504 Check-ins'));
+  sendMail_(me, 'Student Tracker test email',
+    emailShell_('Test email', '<p>Email is working. Teachers will get messages that look like this.</p>', appUrl_(), 'Open Student Tracker'));
   SpreadsheetApp.getUi().alert('Sent a test email to ' + me);
 }
 
@@ -131,7 +131,7 @@ function doGet() {
     if (url && /\/exec$/.test(url) && setting_('Web App URL') !== url) saveSettingValue_('Web App URL', url);
   } catch (err) { /* not fatal */ }
   return HtmlService.createHtmlOutputFromFile('App')
-    .setTitle('504 Check-ins')
+    .setTitle('Student Tracker')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
@@ -390,7 +390,7 @@ function sendTeacherEmail_(teacher, items, opt) {
   const url = appUrl_();
   const staff = staffMap_();
   const hello = staff[teacher] ? staff[teacher].name.split(' ')[0] : '';
-  const who = opt.byName || '504 Check-ins';
+  const who = opt.byName || 'Student Tracker';
   const list = items.map(function (it) {
     return '<li style="margin:6px 0"><a href="' + url + '?r=' + encodeURIComponent(it.requestId) + '">' +
       esc_(emailName_(it.student.name)) + '</a>' + (it.student.grade ? ' &middot; grade ' + esc_(it.student.grade) : '') + '</li>';
@@ -398,7 +398,7 @@ function sendTeacherEmail_(teacher, items, opt) {
   const due = items[0].due ? fmtDate_(items[0].due) : '';
   let body = '<p>Hi' + (hello ? ' ' + esc_(hello) : '') + ',</p>';
   body += opt.reminder
-    ? '<p>A friendly reminder: a quick 504 check-in is still waiting for you.</p>'
+    ? '<p>A friendly reminder: a quick student check-in is still waiting for you.</p>'
     : '<p>' + esc_(who) + ' is asking what you are seeing in class: strengths, weaknesses, and which accommodations you are using. It takes about two minutes per student.</p>';
   body += '<ul style="padding-left:20px">' + list + '</ul>';
   if (opt.note) body += '<p style="border-left:3px solid #cbd5e1;padding:4px 10px;color:#334155"><b>Note:</b> ' + esc_(opt.note) + '</p>';
@@ -406,8 +406,8 @@ function sendTeacherEmail_(teacher, items, opt) {
   body += '<p style="color:#64748b;font-size:13px">You will be asked to sign in with your school Google account. ' +
     (opt.by ? 'You can also reply to this email to reach ' + esc_(who) + ' directly.' : '') + '</p>';
   const n = items.length;
-  const subject = (opt.reminder ? 'Reminder: ' : '') + '504 check-in requested for ' + (n === 1 ? emailName_(items[0].student.name) : n + ' students');
-  sendMail_(teacher, subject, emailShell_('504 check-in', body, url, 'Open my check-ins'), opt.by);
+  const subject = (opt.reminder ? 'Reminder: ' : '') + 'Student check-in requested for ' + (n === 1 ? emailName_(items[0].student.name) : n + ' students');
+  sendMail_(teacher, subject, emailShell_('Student check-in', body, url, 'Open my check-ins'), opt.by);
 }
 
 function notifyOnResponse_(student, teacher, request, average, followUp) {
@@ -478,8 +478,8 @@ function sendMail_(to, subject, html, replyTo) {
   const list = String(to).split(',').map(norm_).filter(function (e) { return e && e.indexOf('sample.') !== 0; });
   if (!list.length) return;
   const msg = {
-    to: list.join(','), subject: subject, htmlBody: html, name: '504 Check-ins',
-    body: 'Open 504 Check-ins to continue: ' + appUrl_(),
+    to: list.join(','), subject: subject, htmlBody: html, name: 'Student Tracker',
+    body: 'Open Student Tracker to continue: ' + appUrl_(),
   };
   if (replyTo && replyTo.indexOf('@') > 0) msg.replyTo = replyTo;
   MailApp.sendEmail(msg);
@@ -587,7 +587,7 @@ function tz_() { return ss_().getSpreadsheetTimeZone() || 'America/New_York'; }
 
 function sheet_(name) {
   const sh = ss_().getSheetByName(name);
-  if (!sh) throw new Error('The "' + name + '" tab is missing. In the spreadsheet choose 504 Check-ins > Set up.');
+  if (!sh) throw new Error('The "' + name + '" tab is missing. In the spreadsheet choose Student Tracker > Set up.');
   return sh;
 }
 
