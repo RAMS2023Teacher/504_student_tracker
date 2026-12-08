@@ -110,6 +110,17 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
   await page.waitForSelector('text=Follow-up done.');
   ok(true, 'follow-up marked done');
 
+  // only admins can give new people access
+  const lock = await page.evaluate(() => {
+    const id = readTable_('Students').pop()['Student ID'];
+    const base = { id, name: 'Test Kid', accommodations: ['Extended time'], team: 'para@school.example' };
+    let fresh; try { api_saveStudent(Object.assign({ teachers: 't1@school.example, newbie@school.example' }, base)); fresh = 'saved'; } catch (e) { fresh = e.message; }
+    let known; try { api_saveStudent(Object.assign({ teachers: 't1@school.example, t2@school.example' }, base)); known = 'saved'; } catch (e) { known = e.message; }
+    return { fresh, known, staff: readTable_('Staff').some(s => s.Email === 'newbie@school.example') };
+  });
+  ok(/Not on the staff list yet: newbie@school.example/.test(lock.fresh) && !lock.staff, 'a case manager cannot give a new person access');
+  ok(lock.known === 'saved', 'a case manager can still assign people an admin already added');
+
   // stranger
   await as('nobody@school.example', 'mine');
   ok(await page.locator('text=You do not have access yet').count() === 1, 'unlisted account is refused');

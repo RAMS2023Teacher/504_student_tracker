@@ -41,7 +41,7 @@ To update later, paste the new files over the old ones and choose **Deploy → M
 | Special ed teacher / case manager / para | *Students*: add students (accommodations, teachers' emails, team emails), request check-ins, read results, mark follow-ups done. |
 | Teacher | Click the email link → fill in the form. *My check-ins* lists anything waiting and their students' accommodations. |
 
-Adding a student and typing teacher or team emails automatically gives those people access — there is no separate invitation step. To remove someone, untick **Can sign in** under *Staff & settings*.
+**Who can get in:** the person who installs it is the Admin. Only people an admin has added by school email can sign in — there is no sign-up and no way for anyone else to join. When an admin types a new teacher's email on a student, that teacher is added automatically; case managers can only pick people already on the staff list (changeable in Settings). To remove someone, untick **Can sign in** under *Staff & settings*.
 
 ## Privacy notes
 

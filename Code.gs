@@ -35,6 +35,7 @@ const DEFAULT_SETTINGS = {
   'Student Name In Emails': 'first-initial', // first-initial | full | initials
   'Notify Requester On Response': 'Yes',
   'Pause Automation': 'No',
+  'Only Admins Add People': 'Yes', // Yes = only people an admin has already added can be put on a student
   'Allowed Email Domain': '',
   'Block Emails Containing': '', // e.g. "student, 20" - any address containing one of these can never be given access
   'Web App URL': '',
@@ -307,6 +308,12 @@ function api_saveStudent(p) {
     const teachers = checkEmails_(p.teachers);
     const team = checkEmails_(p.team);
     if (me.role !== 'Admin' && team.indexOf(me.email) < 0) team.push(me.email);
+    if (me.role !== 'Admin' && isYes_(setting_('Only Admins Add People'))) {
+      const known = {};
+      readTable_('Staff').forEach(function (r) { if (isYes_(r.Active)) known[norm_(r.Email)] = true; });
+      const unknown = teachers.concat(team).filter(function (e) { return !known[e]; });
+      if (unknown.length) throw new Error('Not on the staff list yet: ' + unknown.join(', ') + '. Ask an admin to add them first.');
+    }
     const days = Math.max(0, Math.min(365, Math.floor(Number(p.checkInDays) || 0)));
     const obj = {
       Name: name, Grade: text_(p.grade, 20),
