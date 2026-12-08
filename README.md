@@ -49,6 +49,8 @@ Adding a student and typing teacher or team emails automatically gives those peo
 - Keep the spreadsheet itself unshared. Anyone with access to the sheet can see everything.
 - Emails name students as "First L." by default and never include teacher comments (changeable in Settings).
 - Only addresses in your school's domain can be added (changeable in Settings).
+- **Students cannot see anything**: only emails on the Staff list get in. For a hard stop, fill in *Settings → Never give access to emails containing* with whatever marks a student address at your school (for example graduation years). Matching addresses can never be added or sign in, even by mistake.
+- After saving a student, the app lists any new people who were just given access so a mistyped address is caught straight away.
 - Check with your district about where 504 records may be stored before entering real student data.
 
 ## Troubleshooting

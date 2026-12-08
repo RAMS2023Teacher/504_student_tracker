@@ -31,7 +31,7 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
   await page.fill('dialog textarea >> nth=1', 't1@school.example, t2@school.example');
   await page.fill('dialog textarea >> nth=2', 'para@school.example');
   await page.click('dialog button:has-text("Save")');
-  await page.waitForSelector('text=Saved.');
+  await page.waitForSelector('text=New people who can now sign in: t1@school.example, t2@school.example, para@school.example');
   ok(await page.locator('tbody tr').count() === 5, 'new student appears');
   const staff = await page.evaluate(() => readTable_('Staff').map(s => s.Email + ':' + s.Role));
   ok(staff.includes('t1@school.example:Teacher') && staff.includes('para@school.example:Case Manager'), 'typed emails were added to Staff');
@@ -39,6 +39,20 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
   // wrong-domain email is refused
   const bad = await page.evaluate(() => { try { api_saveStudent({ name: 'X', teachers: 'a@gmail.com' }); return 'saved'; } catch (e) { return e.message; } });
   ok(/not a @school.example/.test(bad), 'outside-domain email refused: ' + bad);
+
+  // student addresses are blocked from being added and from signing in
+  const blk = await page.evaluate(() => {
+    saveSettingValue_('Block Emails Containing', 'stu., 29');
+    let add; try { api_saveStudent({ name: 'X', teachers: 'stu.jane@school.example' }); add = 'saved'; } catch (e) { add = e.message; }
+    appendRow_('Staff', { Email: 'kid29@school.example', Name: 'Kid', Role: 'Admin', Subject: '', Active: 'Yes' });
+    window.MOCK_USER = 'kid29@school.example';
+    const data = api_data();
+    let call; try { api_saveSettings({}); call = 'ok'; } catch (e) { call = e.message; }
+    window.MOCK_USER = 'coordinator@school.example';
+    return { add, err: data.error, keys: Object.keys(data).join(), call };
+  });
+  ok(/looks like a student address/.test(blk.add), 'a student-pattern address cannot be added');
+  ok(blk.err === 'NO_ACCESS' && blk.keys === 'error,email' && /do not have access/.test(blk.call), 'a student-pattern address is refused even if typed into the Staff tab as Admin');
 
   // request check-in
   await page.click('button.link:has-text("Test Kid")');

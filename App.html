@@ -627,7 +627,8 @@ function studentDialog(st) {
     busy(ev.target, call('api_saveStudent', {
       id: st ? st.id : null, name: f.name.value, grade: f.grade.value, accommodations: f.acc.value.split('\n'),
       teachers: f.teachers.value, team: f.team.value, checkInDays: Number(f.days.value), meeting: f.meeting.value, notes: f.notes.value, active: f.active.checked,
-    }), 'Saved.').then(function () { dlg.close(); }, function () {});
+    }), function (res) { return 'Saved.' + (res.added && res.added.length ? ' New people who can now sign in: ' + res.added.join(', ') + '. Check these are staff addresses.' : ''); })
+      .then(function () { dlg.close(); }, function () {});
   } }, 'Save'));
 }
 
@@ -823,6 +824,7 @@ function viewAdmin() {
     ['Notify Requester On Response', 'Email the requester when a teacher responds', ['Yes', 'No']],
     ['Pause Automation', 'Pause all automatic emails (vacations)', ['No', 'Yes']],
     ['Allowed Email Domain', 'Only allow staff emails ending in @', 'text', 'Leave blank to allow any address.'],
+    ['Block Emails Containing', 'Never give access to emails containing', 'text', 'Use this to keep student accounts out. Comma separated, for example: student, 27, 28, 29'],
     ['Web App URL', 'Web app link used in emails', 'text', 'Filled in automatically the first time the app is opened.'],
   ];
   var inputs = {};

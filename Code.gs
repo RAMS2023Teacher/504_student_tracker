@@ -36,6 +36,7 @@ const DEFAULT_SETTINGS = {
   'Notify Requester On Response': 'Yes',
   'Pause Automation': 'No',
   'Allowed Email Domain': '',
+  'Block Emails Containing': '', // e.g. "student, 20" - any address containing one of these can never be given access
   'Web App URL': '',
 };
 
@@ -146,7 +147,7 @@ function api_data() {
   if (!email) return { error: 'NOT_SIGNED_IN' };
   const staffRows = readTable_('Staff');
   const row = staffRows.find(function (s) { return norm_(s.Email) === email && isYes_(s.Active); });
-  if (!row) return { error: 'NO_ACCESS', email: email };
+  if (!row || blocked_(email)) return { error: 'NO_ACCESS', email: email };
   const me = { email: email, name: String(row.Name || nameFromEmail_(email)), role: role_(row.Role), subject: String(row.Subject || '') };
   const isAdmin = me.role === 'Admin';
 
@@ -320,9 +321,8 @@ function api_saveStudent(p) {
       obj['Student ID'] = id;
       appendRow_('Students', obj);
     }
-    ensureStaff_(teachers, 'Teacher');
-    ensureStaff_(team, 'Case Manager');
-    return { ok: true, id: id };
+    const added = ensureStaff_(teachers, 'Teacher').concat(ensureStaff_(team, 'Case Manager'));
+    return { ok: true, id: id, added: added };
   });
 }
 
@@ -523,7 +523,7 @@ function emailShell_(title, bodyHtml, url, buttonLabel) {
 function me_() {
   const email = norm_(Session.getActiveUser().getEmail());
   const row = email && readTable_('Staff').find(function (s) { return norm_(s.Email) === email && isYes_(s.Active); });
-  if (!row) throw new Error('You do not have access. Ask an admin to add ' + (email || 'your school email') + '.');
+  if (!row || blocked_(email)) throw new Error('You do not have access. Ask an admin to add ' + (email || 'your school email') + '.');
   return { email: email, name: String(row.Name || nameFromEmail_(email)), role: role_(row.Role), subject: String(row.Subject || '') };
 }
 
@@ -547,18 +547,28 @@ function checkEmails_(list) {
   emails_(Array.isArray(list) ? list.join(',') : list).forEach(function (e) {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new Error('"' + e + '" is not a valid email address.');
     if (domain && e.split('@')[1] !== domain) throw new Error(e + ' is not a @' + domain + ' address.');
+    if (blocked_(e)) throw new Error(e + ' looks like a student address and cannot be given access.');
     if (out.indexOf(e) < 0) out.push(e);
   });
   return out;
 }
 
+/** True if the address matches the "Block Emails Containing" setting (used to keep student accounts out). */
+function blocked_(email) {
+  const parts = String(setting_('Block Emails Containing') || '').split(',').map(norm_).filter(String);
+  return parts.some(function (p) { return email.indexOf(p) >= 0; });
+}
+
 function ensureStaff_(emails, role) {
   const have = staffMap_();
+  const added = [];
   emails.forEach(function (e) {
     if (have[e]) return;
+    added.push(e);
     appendRow_('Staff', { Email: e, Name: nameFromEmail_(e), Role: role, Subject: '', Active: 'Yes' });
     have[e] = true;
   });
+  return added;
 }
 
 function staffMap_() {
