@@ -17,22 +17,26 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
 
   await page.goto(url);
   await page.waitForSelector('h2');
-  ok(await page.locator('h2').innerText() === 'My check-ins', 'admin with a pending request lands on My check-ins');
+  ok(await page.locator('h2').innerText() === 'My students', 'admin with a pending request lands on My students');
   await shot('1-my-checkins');
 
-  await page.click('nav button:has-text("Students")');
+  await page.click('nav button:text-is("Students")');
   ok(await page.locator('tbody tr').count() === 4, 'students table lists 4 sample students');
   await shot('2-students');
 
   // add a student, auto-adding staff
   await page.click('text=+ Add student');
   await page.fill('dialog input[type=text] >> nth=0', 'Test Kid');
-  await page.fill('dialog textarea >> nth=0', 'Extended time\n=HYPERLINK("x")');
-  await page.fill('dialog textarea >> nth=1', 't1@school.example, t2@school.example');
-  await page.fill('dialog textarea >> nth=2', 'para@school.example');
+  await page.fill('dialog textarea >> nth=0', 'Reads well');
+  await page.fill('dialog textarea >> nth=1', 'Organisation');
+  await page.fill('dialog textarea >> nth=2', 'Extended time\n=HYPERLINK("x")');
+  await page.fill('dialog textarea >> nth=3', 't1@school.example, t2@school.example');
+  await page.fill('dialog textarea >> nth=4', 'para@school.example');
   await page.click('dialog button:has-text("Save")');
-  await page.waitForSelector('text=Saved.');
+  await page.waitForSelector('text=Plan summary emailed to 2 new teachers.');
   ok(await page.locator('tbody tr').count() === 5, 'new student appears');
+  const rmail = await page.evaluate(() => MOCK_MAIL.splice(0).map(m => m.subject + '|' + m.htmlBody));
+  ok(rmail.length === 2 && rmail[0].startsWith('504 plan summary: Test K.') && /\?p=S-/.test(rmail[0]) && !rmail[0].includes('Reads well'), 'new teachers are emailed a plan-summary link (no plan details in email)');
   const staff = await page.evaluate(() => readTable_('Staff').map(s => s.Email + ':' + s.Role));
   ok(staff.includes('t1@school.example:Teacher') && staff.includes('para@school.example:Case Manager'), 'typed emails were added to Staff');
 
@@ -57,7 +61,16 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
   await as('t1@school.example', 'mine');
   const tdata = await page.evaluate(() => api_data());
   ok(tdata.students.length === 1 && tdata.responses.length === 0 && !tdata.staffList && !tdata.students[0].team, 'teacher sees only their student, no team data');
-  ok((await page.locator('nav button').count()) === 1, 'teacher has only the My check-ins tab');
+  ok((await page.locator('nav button').count()) === 1, 'teacher has only the My students tab');
+  ok(tdata.students[0].strengths === 'Reads well' && tdata.students[0].needs === 'Organisation' && tdata.students[0].notes === undefined, 'teacher gets strengths/needs but not team notes');
+  await page.click('button:has-text("Please read")');
+  await shot('8-plan-summary');
+  ok(await page.locator('text=Reads well').count() === 1 && await page.locator('text=Organisation').count() === 1, 'teacher sees strengths and areas of need');
+  await page.click('button:has-text("I have read this")');
+  await page.waitForSelector('text=marked as read');
+  const ackOther = await page.evaluate(() => { try { api_ackReport('SAMPLE-2'); return 'ok'; } catch (e) { return e.message; } });
+  ok(/not listed as a teacher/.test(ackOther), 'teacher cannot acknowledge a student they do not teach');
+  await page.click('button:has-text("My students")');
   const denied = await page.evaluate(() => { try { api_sendRequests({ studentIds: ['SAMPLE-1'] }); return 'sent'; } catch (e) { return e.message; } });
   ok(/Choose at least one student you manage/.test(denied), 'teacher cannot send requests');
   const denied2 = await page.evaluate(() => { try { api_saveSettings({ 'School Name': 'x' }); return 'saved'; } catch (e) { return e.message; } });
@@ -88,6 +101,11 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
   await as('para@school.example', 'students');
   ok(await page.locator('tbody tr').count() === 1, 'para sees only assigned student');
   await page.click('button.link:has-text("Test Kid")');
+  ok(await page.locator('tr:has-text("T1") .chip.good').count() === 1 && await page.locator('tr:has-text("T2") .chip.warn').count() === 1, 'team sees which teachers have read the plan summary');
+  await page.click('button:has-text("Send plan summary")');
+  await page.click('dialog button:has-text("Send emails")');
+  await page.waitForSelector('text=Plan summaries sent in 2 emails.');
+  ok(await page.locator('tr:has-text("T1") .chip.warn').count() === 1, 're-sending resets the read receipt');
   ok(await page.locator('text=Follow-up requested.').count() === 1, 'para sees follow-up flag');
   await page.click('button:has-text("Mark as done")');
   await page.waitForSelector('text=Follow-up done.');
@@ -128,7 +146,7 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
   await page.click('nav button:has-text("Staff & settings")');
   await shot('6-admin');
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.click('nav button:has-text("Students")');
+  await page.click('nav button:text-is("Students")');
   await shot('7-mobile');
 
   // deep link
