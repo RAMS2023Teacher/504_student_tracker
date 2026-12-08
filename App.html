@@ -124,6 +124,7 @@
 <script>
 'use strict';
 // ------------------------------------------------------------------ helpers
+var BOOT = /*BOOT*/null;            // filled in by the server so the first screen needs no extra request
 var D = null;                       // data from the server
 var V = { view: '', arg: null, range: 90, flash: null, chartMode: 'area' };
 var SERIES = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)', 'var(--s6)', 'var(--s7)', 'var(--s8)'];
@@ -374,32 +375,39 @@ function accTable(responses, names) {
 // ------------------------------------------------------------------ shell
 function go(view, arg) { V.showAll = false; V.view = view; V.arg = arg === undefined ? null : arg; render(); window.scrollTo(0, 0); }
 
-function load(first) {
-  return call('api_data').then(function (data) {
-    D = data;
-    if (first && !D.error) return startView().then(render);
-    render();
-  }).catch(function (e) {
+function load() {
+  return call('api_data').then(function (data) { D = data; render(); }).catch(function (e) {
     document.getElementById('main').textContent = '';
     add(document.getElementById('main'), h('div', { class: 'msg err' }, 'Could not load: ' + e.message));
   });
 }
-function startView() {
-  var done = function (params) {
-    var mine = D.requests.filter(function (q) { return q.teacher === D.me.email && q.status === 'Pending'; });
-    if (params.r) {
-      var q = D.requests.filter(function (x) { return x.id === params.r; })[0];
-      if (q && q.teacher === D.me.email && q.status === 'Pending') { V.view = 'form'; V.arg = { requestId: q.id, studentId: q.studentId }; return; }
-      if (q && q.status === 'Responded') flash('Thank you — that check-in was already submitted.');
-      V.view = 'mine'; return;
-    }
-    if (params.s && student(params.s) && student(params.s).access === 'team') { V.view = 'student'; V.arg = params.s; return; }
-    V.view = (mine.length || !teamStudents().length) ? 'mine' : 'students';
-  };
-  return new Promise(function (resolve) {
-    var finish = function (params) { done(params || {}); resolve(); };
-    try { google.script.url.getLocation(function (loc) { finish(loc && loc.parameter); }); }
-    catch (e) { finish({}); }
+/** Chooses the first screen from the link that was opened (?r= a check-in request, ?s= a student). */
+function pickView(params) {
+  var mine = D.requests.filter(function (q) { return q.teacher === D.me.email && q.status === 'Pending'; });
+  if (params.r) {
+    var q = D.requests.filter(function (x) { return x.id === params.r; })[0];
+    if (q && q.teacher === D.me.email && q.status === 'Pending') { V.view = 'form'; V.arg = { requestId: q.id, studentId: q.studentId }; return; }
+    if (q && q.status === 'Responded') flash('Thank you — that check-in was already submitted.');
+    V.view = 'mine'; return;
+  }
+  if (params.s && student(params.s) && student(params.s).access === 'team') { V.view = 'student'; V.arg = params.s; return; }
+  V.view = (mine.length || !teamStudents().length) ? 'mine' : 'students';
+}
+function start() {
+  if (BOOT && BOOT.data) {
+    D = BOOT.data;
+    if (!D.error) pickView(BOOT.params || {});
+    render();
+    return;
+  }
+  call('api_data').then(function (data) {
+    D = data;
+    if (D.error) { render(); return; }
+    try { google.script.url.getLocation(function (loc) { pickView((loc && loc.parameter) || {}); render(); }); }
+    catch (e) { pickView({}); render(); }
+  }).catch(function (e) {
+    document.getElementById('main').textContent = '';
+    add(document.getElementById('main'), h('div', { class: 'msg err' }, 'Could not load: ' + e.message));
   });
 }
 
@@ -436,6 +444,7 @@ function busy(btn, promise, okText) {
   btn.disabled = true; btn.textContent = 'Working…';
   return promise.then(function (res) {
     if (okText) flash(typeof okText === 'function' ? okText(res) : okText);
+    if (res && res.data) { D = res.data; render(); return res; }   // the answer already carries fresh data
     return load().then(function () { return res; });
   }).catch(function (e) {
     btn.disabled = false; btn.textContent = label;
@@ -552,6 +561,32 @@ function viewForm() {
     h('div', { class: 'bar-actions' },
       h('button', { class: 'btn', type: 'submit' }, 'Submit check-in'),
       h('button', { class: 'btn plain', type: 'button', onclick: function () { go('mine'); } }, 'Cancel')));
+  // Keep a draft in this browser so nothing typed is lost if the page closes or the connection drops.
+  var draftKey = 'st-draft:' + D.me.email + ':' + st.id;
+  var saveDraft = function () {
+    var o = {};
+    new FormData(form).forEach(function (v, k) { o[k] = v; });
+    try { localStorage.setItem(draftKey, JSON.stringify(o)); } catch (e) { /* storage not available */ }
+  };
+  try {
+    var draft = JSON.parse(localStorage.getItem(draftKey) || 'null');
+    if (draft) {
+      Object.keys(draft).forEach(function (k) {
+        var els = form.querySelectorAll('[name="' + k + '"]');
+        Array.prototype.forEach.call(els, function (el) {
+          if (el.type === 'radio') el.checked = el.value === draft[k];
+          else if (el.type === 'checkbox') el.checked = true;
+          else el.value = draft[k];
+        });
+      });
+      Object.keys(boxes).forEach(function (k) { boxes[k].dispatchEvent(new Event('input')); });
+      add(form, null);
+      form.insertBefore(h('div', { class: 'msg', style: 'background:var(--soft);border-color:var(--line)' }, 'We restored the answers you had started. ',
+        h('button', { type: 'button', class: 'btn plain small', onclick: function () { try { localStorage.removeItem(draftKey); } catch (e) {} go('form', V.arg); } }, 'Start over')), form.firstChild);
+    }
+  } catch (e) { /* ignore a bad draft */ }
+  form.addEventListener('input', saveDraft);
+  form.addEventListener('click', function () { setTimeout(saveDraft, 0); });
   form.addEventListener('submit', function (ev) {
     ev.preventDefault();
     var fd = new FormData(form), ratings = {}, acc = {};
@@ -564,7 +599,10 @@ function viewForm() {
     busy(form.querySelector('button[type=submit]'), call('api_submitResponse', {
       requestId: req ? req.id : null, studentId: st.id, ratings: ratings, accommodations: acc,
       strengths: fd.get('strengths'), weaknesses: fd.get('weaknesses'), otherSupports: fd.get('otherSupports'), grade: fd.get('grade'), followUp: !!fd.get('followUp'),
-    }), 'Thank you! Your check-in for ' + st.name + ' was saved.').then(function () { go('mine'); }, function () {});
+    }), 'Thank you! Your check-in for ' + st.name + ' was saved.').then(function () {
+      try { localStorage.removeItem(draftKey); } catch (e) { /* ignore */ }
+      go('mine');
+    }, function () {});
   });
   return h('div', null,
     h('h2', null, 'Check-in: ' + st.name),
@@ -899,6 +937,7 @@ function viewAdmin() {
     ['Notify Requester On Response', 'Email the requester when a teacher responds', ['Yes', 'No']],
     ['Pause Automation', 'Pause all automatic emails (vacations)', ['No', 'Yes']],
     ['Only Admins Add People', 'Only admins can give new people access', ['Yes', 'No'], 'Yes = case managers can only pick people an admin has already added. No = typing a new email on a student adds that person.'],
+    ['Backups To Keep', 'Number of daily backup copies to keep', 'number'],
     ['Allowed Email Domain', 'Only allow staff emails ending in @', 'text', 'Leave blank to allow any address.'],
     ['Block Emails Containing', 'Never give access to emails containing', 'text', 'Use this to keep student accounts out. Comma separated, for example: student, 27, 28, 29'],
     ['Web App URL', 'Web app link used in emails', 'text', 'Filled in automatically the first time the app is opened.'],
@@ -924,6 +963,13 @@ function viewAdmin() {
             h('td', { class: 'num' }, h('button', { class: 'btn plain small', onclick: function () { staffDialog(p); } }, 'Edit')));
         }))))),
     listsCard(),
+    h('div', { class: 'card' }, h('h3', null, 'Backups'),
+      D.backup && D.backup.error ? h('div', { class: 'msg err' }, 'The last automatic backup failed: ' + D.backup.error + '. In the spreadsheet choose Student Tracker > Set up to approve Drive access.') : null,
+      h('p', { style: 'margin-top:0' }, 'A dated copy of all the data is saved to a private folder in your Google Drive every day that something changed. ',
+        h('b', null, D.backup && D.backup.last ? 'Last backup: ' + new Date(D.backup.last).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.' : 'No backup has been made yet.')),
+      h('div', { class: 'bar-actions', style: 'margin:0' },
+        h('button', { class: 'btn plain', onclick: function (ev) { busy(ev.target, call('api_backupNow'), 'Backup saved.').catch(function () {}); } }, 'Back up now'),
+        D.backup && D.backup.folderUrl ? h('a', { href: D.backup.folderUrl, target: '_blank', rel: 'noopener' }, 'Open the backup folder') : null)),
     h('div', { class: 'card' }, h('h3', null, 'Settings'), form,
       h('div', { class: 'bar-actions', style: 'margin:0' },
         h('button', { class: 'btn', onclick: function (ev) {
@@ -971,7 +1017,7 @@ function staffDialog(p) {
   } }, 'Save'));
 }
 
-load(true);
+start();
 </script>
 </body>
 </html>

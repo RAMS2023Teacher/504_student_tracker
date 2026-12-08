@@ -13,7 +13,10 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
   page.on('pageerror', e => errors.push(e.message));
   page.on('dialog', d => { errors.push('alert: ' + d.message()); d.accept(); });
   const shot = async name => { if (shots) await page.screenshot({ path: path.join(shots, name + '.png'), fullPage: true }); };
-  const as = async (email, view) => page.evaluate(([e, v]) => { window.MOCK_USER = e; return load().then(() => go(v)); }, [email, view]);
+  const as = async (email, view) => page.evaluate(([e, v]) => { window.MOCK_USER = e; resetMemo_(); return load().then(() => go(v)); }, [email, view]);
+  // test code calls server functions directly, so start each call with an empty per-request cache like real Apps Script does
+  const realEvaluate = page.evaluate.bind(page);
+  page.evaluate = (fn, arg) => realEvaluate(() => resetMemo_()).then(() => realEvaluate(fn, arg));
 
   await page.goto(url);
   await page.waitForSelector('h2');
@@ -187,6 +190,54 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
   ok(meet.by === 'para@school.example' && meet.replyTo === 'para@school.example', 'meeting request comes from the student\'s team lead');
   ok(meet.again === 0, 'meeting request is sent only once per meeting date');
   ok(meet.visible, 'meeting date is returned to the app');
+
+  // speed: reads per page load, batched writes, data returned with every save, data inlined into the page
+  const speed = await page.evaluate(() => {
+    window.MOCK_USER = 'coordinator@school.example';
+    resetMemo_(); MOCK_STATS.reads = 0; api_data(); const loadReads = MOCK_STATS.reads;
+    resetMemo_(); MOCK_STATS.writes = 0; MOCK_STATS.reads = 0;
+    const ids = readTable_('Students').filter(s => String(s['Student ID']).startsWith('SAMPLE')).map(s => s['Student ID']);
+    readTable_('Requests').forEach(r => { if (r.Status === 'Pending') updateRow_('Requests', r._row, { Status: 'Cancelled' }); });
+    resetMemo_(); MOCK_STATS.writes = 0;
+    const res = api_sendRequests({ studentIds: ids });
+    resetMemo_();
+    const out = doGet({ parameter: { s: 'SAMPLE-1' } }).html;
+    const m = out.match(/var BOOT = (.*); y$/);
+    const boot = JSON.parse(m[1]);
+    return { loadReads, created: res.created, writes: MOCK_STATS.writes, hasData: !!(res.data && res.data.students), bootUser: boot.data.me.email, bootParam: boot.params.s, raw: m[1].includes('<') };
+  });
+  ok(speed.loadReads <= 6, 'loading the app reads each tab once (' + speed.loadReads + ' reads)');
+  ok(speed.created >= 16 && speed.writes <= 6, speed.created + ' requests are written in ' + speed.writes + ' writes');
+  ok(speed.hasData, 'saving returns fresh data in the same round trip');
+  ok(speed.bootUser === 'coordinator@school.example' && speed.bootParam === 'SAMPLE-1' && !speed.raw, 'first screen data is inlined into the page, safely escaped');
+
+  // backups
+  const bk = await page.evaluate(() => {
+    MOCK_DRIVE.copies.length = 0; MOCK_DRIVE.changed = Date.now() + 1000;
+    saveSettingValue_('Backups To Keep', 3);
+    const first = backup_(false);
+    MOCK_DRIVE.changed = 0;
+    const unchanged = backup_(false);
+    for (let i = 0; i < 4; i++) backup_(true);
+    let denied; window.MOCK_USER = 't1@school.example'; resetMemo_(); try { api_backupNow(); denied = 'ok'; } catch (e) { denied = e.message; }
+    window.MOCK_USER = 'coordinator@school.example'; resetMemo_();
+    return { first: !!first, unchanged, total: MOCK_DRIVE.copies.length, live: MOCK_DRIVE.copies.filter(c => !c.trashed).length, status: !!api_data().backup.last, denied };
+  });
+  ok(bk.first && bk.unchanged === null, 'backup is made when data changed and skipped when it has not');
+  ok(bk.total === 5 && bk.live === 3 && bk.status, 'old backups are trimmed to the number to keep');
+  ok(bk.denied === 'Admins only.', 'only admins can trigger a backup');
+
+  // drafts survive leaving the form
+  await as('t1@school.example', 'mine');
+  await page.click('button:has-text("Share an update")');
+  await page.click('.q >> nth=1 >> text="4"');
+  await page.fill('textarea[name=weaknesses]', 'half-typed thought');
+  await page.click('button:has-text("Cancel")');
+  await page.click('button:has-text("Share an update")');
+  const draft = await page.evaluate(() => ({ t: document.querySelector('textarea[name=weaknesses]').value, r: (document.querySelector('input[name=area1]:checked') || {}).value }));
+  ok(draft.t === 'half-typed thought' && draft.r === '4' && await page.locator('text=We restored the answers').count() === 1, 'an unfinished check-in is restored from the draft');
+  await page.click('button:has-text("Start over")');
+  ok(await page.inputValue('textarea[name=weaknesses]') === '', 'Start over clears the draft');
 
   // admin pages
   await as('coordinator@school.example', 'students');

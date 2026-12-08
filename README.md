@@ -33,7 +33,19 @@ Everything runs inside your school Google account (one Google Sheet + Apps Scrip
    Click Deploy and open the web app link once. That link is what you share with staff (it is also under **Student Tracker → 2. Show web app link**).
 7. Optional: **Student Tracker → Load sample data** to try it with made-up students, then **Remove sample data**.
 
-To update later, paste the new files over the old ones and choose **Deploy → Manage deployments → Edit → Version: New version** (this keeps the same link).
+To update later:
+
+1. Paste the new `Code.gs` and `App.html` over the old ones and save.
+2. In the spreadsheet choose **Student Tracker → 1. Set up** again and approve any new permission prompt. (Skipping this can leave the web app showing an authorization error.)
+3. In Apps Script choose **Deploy → Manage deployments → Edit → Version: New version** (this keeps the same link).
+
+## Backups and lost work
+
+- **Daily backup copies.** Every morning, if anything changed, a dated copy of the whole spreadsheet is saved to a private Drive folder called "Student Tracker backups (private)". The newest 30 are kept (changeable in Settings). *Staff & settings → Backups* shows when the last one ran and has a **Back up now** button.
+- **To restore**, open a backup copy. It is a complete, working spreadsheet: either copy the rows you need back into the live sheet, or deploy the copy as the web app.
+- **Version history.** Google Sheets also keeps its own history: *File → Version history* in the data spreadsheet.
+- **Teacher drafts.** A check-in a teacher has started is kept in their browser until they submit it, so a closed tab or dropped connection does not lose their typing.
+- Backup copies contain student data. Keep the backup folder unshared, like the spreadsheet itself.
 
 ## Everyday use
 

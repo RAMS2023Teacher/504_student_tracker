@@ -70,6 +70,7 @@ const DEFAULT_SETTINGS = {
   'Notify Requester On Response': 'Yes',
   'Pause Automation': 'No',
   'Only Admins Add People': 'Yes', // Yes = only people an admin has already added can be put on a student
+  'Backups To Keep': 30,
   'Allowed Email Domain': '',
   'Block Emails Containing': '', // e.g. "student, 20" - any address containing one of these can never be given access
   'Web App URL': '',
@@ -89,6 +90,7 @@ function onOpen() {
     .addSeparator()
     .addItem('Send me a test email', 'sendTestEmail')
     .addItem('Run reminders + scheduled check-ins now', 'dailyJob')
+    .addItem('Back up now', 'backupFromMenu')
     .addSeparator()
     .addItem('Load sample data', 'loadSampleData')
     .addItem('Remove sample data', 'removeSampleData')
@@ -98,6 +100,7 @@ function onOpen() {
 function setup() {
   setupCore_();
   installTrigger_();
+  try { backup_(true); } catch (err) { /* reported on the Staff & settings page */ }
   SpreadsheetApp.getUi().alert('Student Tracker is set up.\n\n' +
     'You are listed as Admin on the Staff tab.\n' +
     'Next: Deploy > New deployment > Web app (Execute as: Me, Access: Anyone within your school domain), ' +
@@ -120,6 +123,7 @@ function setupCore_() {
     sh.setFrozenRows(1);
     sh.getRange(1, 1, 1, have.length + missing.length).setFontWeight('bold');
   });
+  resetMemo_();
 
   const me = norm_(Session.getEffectiveUser().getEmail());
   const existing = {};
@@ -170,12 +174,19 @@ function sendTestEmail() {
 // Web app entry
 // ---------------------------------------------------------------------------
 
-function doGet() {
+function doGet(e) {
   try {
     const url = ScriptApp.getService().getUrl();
     if (url && /\/exec$/.test(url) && setting_('Web App URL') !== url) saveSettingValue_('Web App URL', url);
   } catch (err) { /* not fatal */ }
-  return HtmlService.createHtmlOutputFromFile('App')
+  // Speed: put the person's data straight into the page so it appears without a second request.
+  let html = HtmlService.createHtmlOutputFromFile('App').getContent();
+  try {
+    const boot = JSON.stringify({ data: api_data(), params: (e && e.parameter) || {} })
+      .replace(/</g, '\\u003c').replace(/\u2028|\u2029/g, ' ');
+    html = html.replace('/*BOOT*/null', function () { return boot; });
+  } catch (err) { /* the page will ask for its data instead */ }
+  return HtmlService.createHtmlOutput(html)
     .setTitle('Student Tracker')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
@@ -241,6 +252,7 @@ function api_data() {
     });
     out.settings = allSettings_();
     out.sheetUrl = ss_().getUrl();
+    out.backup = backupStatus_();
   }
   return out;
 }
@@ -417,6 +429,7 @@ function writeLists_(rows) {
   const last = sh.getLastRow();
   if (last > 1) sh.deleteRows(2, last - 1);
   if (rows.length) sh.getRange(2, 1, rows.length, 3).setValues(rows.map(function (r) { return r.map(safeCell_); }));
+  forget_('Quick Lists');
 }
 
 function lists_ready_() {
@@ -458,6 +471,7 @@ function sendRequests_(students, opt) {
   const due = opt.due || addDays_(now, Number(setting_('Response Due (days)')) || 5);
   const byTeacher = {};
   let created = 0, skipped = 0;
+  startBatch_();
   students.forEach(function (s) {
     s.teachers.forEach(function (t) {
       if (opt.only && opt.only.indexOf(t) < 0) return;
@@ -472,6 +486,7 @@ function sendRequests_(students, opt) {
     });
     updateRow_('Students', s._row, { 'Last Check-in': now });
   });
+  flushBatch_();
   Object.keys(byTeacher).forEach(function (t) { sendTeacherEmail_(t, byTeacher[t], opt); });
   return { ok: true, created: created, skipped: skipped, emails: Object.keys(byTeacher).length };
 }
@@ -521,6 +536,8 @@ function notifyOnResponse_(student, teacher, request, average, followUp) {
 
 /** Runs every morning: reminders, requests ahead of upcoming meetings, then recurring check-ins. */
 function dailyJob() {
+  // Back up first, every day, even on weekends or while emails are paused.
+  try { backup_(false); } catch (err) { PropertiesService.getScriptProperties().setProperty('backupError', String(err && err.message || err)); }
   if (isYes_(setting_('Pause Automation'))) return;
   const now = new Date();
   const day = Number(Utilities.formatDate(now, tz_(), 'u')); // 1 = Monday ... 7 = Sunday
@@ -604,6 +621,63 @@ function emailShell_(title, bodyHtml, url, buttonLabel) {
     (url ? '<p style="margin:20px 0"><a href="' + url + '" style="background:#1d4e89;color:#ffffff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold">' +
       esc_(buttonLabel) + '</a></p>' : '') +
     '<p style="color:#94a3b8;font-size:12px">Student information is confidential. Please do not forward this message.</p></div>';
+}
+
+// ---------------------------------------------------------------------------
+// Backups: a dated copy of the whole spreadsheet in a private Drive folder
+// ---------------------------------------------------------------------------
+
+/** Copies the spreadsheet into the backup folder. Skipped if nothing changed since the last backup (unless forced). */
+function backup_(force) {
+  const props = PropertiesService.getScriptProperties();
+  const file = DriveApp.getFileById(ss_().getId());
+  const last = Number(props.getProperty('lastBackup')) || 0;
+  if (!force && last && file.getLastUpdated().getTime() <= last) return null;
+  let folder = null;
+  const folderId = props.getProperty('backupFolderId');
+  if (folderId) { try { folder = DriveApp.getFolderById(folderId); if (folder.isTrashed()) folder = null; } catch (err) { folder = null; } }
+  if (!folder) {
+    folder = DriveApp.createFolder('Student Tracker backups (private)');
+    props.setProperty('backupFolderId', folder.getId());
+  }
+  const started = Date.now();
+  const name = 'Student Tracker backup ' + Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm');
+  file.makeCopy(name, folder);
+  props.setProperty('lastBackup', String(started));
+  props.deleteProperty('backupError');
+  // Keep only the newest copies.
+  const keep = Math.max(3, Number(setting_('Backups To Keep')) || 30);
+  const copies = [];
+  const it = folder.getFiles();
+  while (it.hasNext()) { const f = it.next(); copies.push({ f: f, t: f.getDateCreated().getTime() }); }
+  copies.sort(function (a, b) { return b.t - a.t; });
+  copies.slice(keep).forEach(function (c) { c.f.setTrashed(true); });
+  return name;
+}
+
+function backupStatus_() {
+  const props = PropertiesService.getScriptProperties();
+  const last = Number(props.getProperty('lastBackup')) || 0;
+  const folderId = props.getProperty('backupFolderId');
+  return {
+    last: last ? new Date(last).toISOString() : '',
+    error: props.getProperty('backupError') || '',
+    folderUrl: folderId ? 'https://drive.google.com/drive/folders/' + folderId : '',
+  };
+}
+
+function backupFromMenu() {
+  const name = backup_(true);
+  SpreadsheetApp.getUi().alert('Saved "' + name + '" in the Drive folder "Student Tracker backups (private)".');
+}
+
+function api_backupNow() {
+  const me = me_();
+  if (me.role !== 'Admin') throw new Error('Admins only.');
+  try { backup_(true); } catch (err) {
+    throw new Error('Backup failed: ' + (err && err.message || err) + ' — in the spreadsheet choose Student Tracker > Set up to approve Drive access, then try again.');
+  }
+  return { ok: true, data: api_data() };
 }
 
 // ---------------------------------------------------------------------------
@@ -705,43 +779,96 @@ function toResponse_(r) {
 // Sheet helpers
 // ---------------------------------------------------------------------------
 
-function ss_() { return SpreadsheetApp.getActiveSpreadsheet(); }
-function tz_() { return ss_().getSpreadsheetTimeZone() || 'America/New_York'; }
+// Speed: every spreadsheet read is slow, so each tab is read at most once per request and remembered in MEMO_.
+// Anything that writes to a tab forgets that tab, so later reads in the same request are fresh.
+let MEMO_ = {};
+let BATCH_ = null; // when set, appendRow_ queues rows so they can be written in one go
+function resetMemo_() { MEMO_ = {}; }
+
+function ss_() { return MEMO_.ss || (MEMO_.ss = SpreadsheetApp.getActiveSpreadsheet()); }
+function tz_() { return MEMO_.tz || (MEMO_.tz = ss_().getSpreadsheetTimeZone() || 'America/New_York'); }
 
 function sheet_(name) {
+  MEMO_.sheets = MEMO_.sheets || {};
+  if (MEMO_.sheets[name]) return MEMO_.sheets[name];
   const sh = ss_().getSheetByName(name);
   if (!sh) throw new Error('The "' + name + '" tab is missing. In the spreadsheet choose Student Tracker > Set up.');
-  return sh;
+  return (MEMO_.sheets[name] = sh);
 }
 
-function readTable_(name) {
-  const values = sheet_(name).getDataRange().getValues();
-  if (values.length < 2) return [];
-  const headers = values[0].map(String);
-  const out = [];
-  for (let i = 1; i < values.length; i++) {
-    const row = values[i];
-    if (row.every(function (c) { return c === '' || c === null; })) continue;
-    const o = { _row: i + 1 };
-    headers.forEach(function (h, c) { if (h) o[h] = row[c]; });
-    out.push(o);
+function headers_(name) {
+  MEMO_.headers = MEMO_.headers || {};
+  if (!MEMO_.headers[name]) {
+    const sh = sheet_(name);
+    MEMO_.headers[name] = sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getValues()[0].map(String);
   }
-  return out;
+  return MEMO_.headers[name];
+}
+
+function forget_(name) { if (MEMO_.tables) delete MEMO_.tables[name]; }
+
+function readTable_(name) {
+  MEMO_.tables = MEMO_.tables || {};
+  if (MEMO_.tables[name]) return MEMO_.tables[name].slice();
+  const values = sheet_(name).getDataRange().getValues();
+  const out = [];
+  if (values.length >= 2) {
+    const headers = values[0].map(String);
+    MEMO_.headers = MEMO_.headers || {};
+    MEMO_.headers[name] = headers;
+    for (let i = 1; i < values.length; i++) {
+      const row = values[i];
+      if (row.every(function (c) { return c === '' || c === null; })) continue;
+      const o = { _row: i + 1 };
+      headers.forEach(function (h, c) { if (h) o[h] = row[c]; });
+      out.push(o);
+    }
+  }
+  MEMO_.tables[name] = out;
+  return out.slice();
 }
 
 function appendRow_(name, obj) {
-  const sh = sheet_(name);
-  const headers = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
-  sh.appendRow(headers.map(function (h) { return safeCell_(obj[h]); }));
+  if (BATCH_) { (BATCH_[name] = BATCH_[name] || []).push(obj); return; }
+  appendRows_(name, [obj]);
 }
 
+/** Adds many rows with a single write (much faster than one at a time). */
+function appendRows_(name, objs) {
+  if (!objs.length) return;
+  const sh = sheet_(name);
+  const headers = headers_(name);
+  const rows = objs.map(function (obj) { return headers.map(function (h) { return safeCell_(obj[h]); }); });
+  if (rows.length === 1) sh.appendRow(rows[0]);
+  else {
+    const start = sh.getLastRow() + 1;
+    const short = start + rows.length - 1 - sh.getMaxRows();
+    if (short > 0) sh.insertRowsAfter(sh.getMaxRows(), short);
+    sh.getRange(start, 1, rows.length, headers.length).setValues(rows);
+  }
+  forget_(name);
+}
+
+function startBatch_() { BATCH_ = {}; }
+function flushBatch_() {
+  const queued = BATCH_ || {};
+  BATCH_ = null;
+  Object.keys(queued).forEach(function (name) { appendRows_(name, queued[name]); });
+}
+
+/** Changes some cells of one row with a single read and a single write. */
 function updateRow_(name, rowNum, obj) {
   const sh = sheet_(name);
-  const headers = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+  const headers = headers_(name);
+  const range = sh.getRange(rowNum, 1, 1, headers.length);
+  const row = range.getValues()[0];
+  let changed = false;
   Object.keys(obj).forEach(function (k) {
     const c = headers.indexOf(k);
-    if (c >= 0) sh.getRange(rowNum, c + 1).setValue(safeCell_(obj[k]));
+    if (c >= 0) { row[c] = obj[k]; changed = true; }
   });
+  if (changed) range.setValues([row.map(safeCell_)]);
+  forget_(name);
 }
 
 /** Stops typed text such as "=IMPORTDATA(...)" from being treated as a spreadsheet formula. */
@@ -781,7 +908,12 @@ function areas_() {
 function withLock_(fn) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
-  try { return fn(); } finally { lock.releaseLock(); }
+  try {
+    const res = fn();
+    // Send the refreshed data back with the answer so the browser does not have to ask again.
+    if (res && typeof res === 'object') res.data = api_data();
+    return res;
+  } finally { lock.releaseLock(); }
 }
 
 // ---------------------------------------------------------------------------
@@ -848,6 +980,7 @@ function loadSampleData() {
     ['Casey Demo', '8', ['Use of a calculator', 'Preferential seating', 'Agenda check at end of day'], 3.8, 0.03],
   ];
   const areas = areas_();
+  startBatch_();
   let seed = 7;
   const rnd = function () { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
   const usedOpts = ['Regularly', 'Regularly', 'Sometimes', 'Rarely'];
@@ -900,12 +1033,14 @@ function loadSampleData() {
     'Request ID': Utilities.getUuid(), Created: now, 'Created By': me, 'Student ID': 'SAMPLE-1', 'Teacher Email': me,
     Status: 'Pending', Due: addDays_(now, 5), Note: 'This is a sample request so you can try the form.', Type: 'Manual', 'Reminders Sent': 0,
   });
+  flushBatch_();
 }
 
 function removeSampleData() {
   const drop = function (name, test) {
     const sh = sheet_(name);
     readTable_(name).reverse().forEach(function (r) { if (test(r)) sh.deleteRow(r._row); });
+    forget_(name);
   };
   drop('Responses', function (r) { return String(r['Student ID']).indexOf('SAMPLE-') === 0; });
   drop('Requests', function (r) { return String(r['Student ID']).indexOf('SAMPLE-') === 0; });
