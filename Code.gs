@@ -15,15 +15,13 @@
 const SHEETS = {
   Settings: ['Key', 'Value'],
   Staff: ['Email', 'Name', 'Role', 'Subject', 'Active'],
-  Students: ['Student ID', 'Name', 'Grade', 'Strengths', 'Areas of Need', 'Accommodations', 'Teachers', 'Team',
+  Students: ['Student ID', 'Name', 'Grade', 'Accommodations', 'Teachers', 'Team',
     'Check-in Every (days)', 'Last Check-in', 'Active', 'Notes'],
   Requests: ['Request ID', 'Created', 'Created By', 'Student ID', 'Teacher Email', 'Status',
     'Due', 'Note', 'Type', 'Reminders Sent', 'Last Reminder', 'Responded At'],
   Responses: ['Response ID', 'Request ID', 'Timestamp', 'Student ID', 'Teacher Email', 'Subject',
     'Average', 'Ratings', 'Accommodations', 'Going Well', 'Concerns', 'Current Grade',
     'Follow Up', 'Follow Up Done'],
-  // Plan summaries (strengths, areas of need, accommodations) sent to teachers, and when each teacher read them.
-  Reports: ['Student ID', 'Teacher Email', 'Sent At', 'Sent By', 'Read At'],
 };
 
 const DEFAULT_SETTINGS = {
@@ -164,8 +162,7 @@ function api_data() {
       s.alsoTeacher = s.teachers.indexOf(email) >= 0;
       students.push(s);
     } else {
-      students.push({ id: s.id, name: s.name, grade: s.grade, strengths: s.strengths, needs: s.needs, accommodations: s.accommodations,
-        active: true, access: 'teacher', alsoTeacher: true });
+      students.push({ id: s.id, name: s.name, grade: s.grade, accommodations: s.accommodations, active: true, access: 'teacher', alsoTeacher: true });
     }
   });
 
@@ -175,10 +172,6 @@ function api_data() {
   };
   const requests = readTable_('Requests').map(toRequest_).filter(function (r) { return seeRow(r.studentId, r.teacher); });
   const responses = readTable_('Responses').map(toResponse_).filter(function (r) { return seeRow(r.studentId, r.teacher); });
-
-  const reports = readTable_('Reports').map(function (r) {
-    return { studentId: String(r['Student ID']), teacher: norm_(r['Teacher Email']), sentAt: iso_(r['Sent At']), by: String(r['Sent By'] || ''), readAt: iso_(r['Read At']) };
-  }).filter(function (r) { return seeRow(r.studentId, r.teacher); });
 
   const staff = {};
   staffRows.forEach(function (s) {
@@ -193,7 +186,6 @@ function api_data() {
     students: students,
     requests: requests,
     responses: responses,
-    reports: reports,
     staff: staff,
   };
   if (isAdmin) {
@@ -268,33 +260,6 @@ function api_sendRequests(p) {
   });
 }
 
-/** Team member emails the plan summary (strengths, areas of need, accommodations) to teachers. */
-function api_sendReports(p) {
-  const me = me_();
-  p = p || {};
-  return withLock_(function () {
-    const students = readTable_('Students').map(toStudent_).filter(function (s) {
-      return (p.studentIds || []).indexOf(s.id) >= 0 && s.active && accessLevel_(me, s) === 'team';
-    });
-    if (!students.length) throw new Error('Choose at least one student you manage.');
-    const only = (p.teachers && p.teachers.length) ? p.teachers.map(norm_) : null;
-    return sendReports_(students, { by: me.email, byName: me.name, note: text_(p.note, 1000), only: only });
-  });
-}
-
-/** A teacher confirms they have read a student's plan summary. */
-function api_ackReport(studentId) {
-  const me = me_();
-  return withLock_(function () {
-    const row = readTable_('Students').find(function (r) { return String(r['Student ID']) === String(studentId); });
-    if (!row || toStudent_(row).teachers.indexOf(me.email) < 0) throw new Error('You are not listed as a teacher for that student.');
-    const rep = readTable_('Reports').find(function (r) { return String(r['Student ID']) === String(studentId) && norm_(r['Teacher Email']) === me.email; });
-    if (rep) updateRow_('Reports', rep._row, { 'Read At': new Date() });
-    else appendRow_('Reports', { 'Student ID': String(studentId), 'Teacher Email': me.email, 'Read At': new Date() });
-    return { ok: true };
-  });
-}
-
 function api_requestAction(p) {
   const me = me_();
   return withLock_(function () {
@@ -336,13 +301,12 @@ function api_saveStudent(p) {
     if (existing && accessLevel_(me, toStudent_(existing)) !== 'team') throw new Error('You are not on this student\'s team.');
     const name = text_(p.name, 120).trim();
     if (!name) throw new Error('Student name is required.');
-    const before = existing ? toStudent_(existing).teachers : [];
     const teachers = checkEmails_(p.teachers);
     const team = checkEmails_(p.team);
     if (me.role !== 'Admin' && team.indexOf(me.email) < 0) team.push(me.email);
     const days = Math.max(0, Math.min(365, Math.floor(Number(p.checkInDays) || 0)));
     const obj = {
-      Name: name, Grade: text_(p.grade, 20), Strengths: text_(p.strengths), 'Areas of Need': text_(p.needs),
+      Name: name, Grade: text_(p.grade, 20),
       Accommodations: lines_(p.accommodations).join('\n'),
       Teachers: teachers.join(', '), Team: team.join(', '),
       'Check-in Every (days)': days || '', Active: p.active === false ? 'No' : 'Yes', Notes: text_(p.notes),
@@ -356,14 +320,7 @@ function api_saveStudent(p) {
     }
     ensureStaff_(teachers, 'Teacher');
     ensureStaff_(team, 'Case Manager');
-    // Newly added teachers automatically receive the plan summary.
-    const added = teachers.filter(function (t) { return before.indexOf(t) < 0; });
-    let sent = 0;
-    if (p.sendToNew && added.length && p.active !== false && appUrl_()) {
-      const saved = readTable_('Students').map(toStudent_).filter(function (s) { return s.id === id; });
-      sent = sendReports_(saved, { by: me.email, byName: me.name, note: '', only: added }).emails;
-    }
-    return { ok: true, id: id, sent: sent };
+    return { ok: true, id: id };
   });
 }
 
@@ -425,39 +382,6 @@ function sendRequests_(students, opt) {
   });
   Object.keys(byTeacher).forEach(function (t) { sendTeacherEmail_(t, byTeacher[t], opt); });
   return { ok: true, created: created, skipped: skipped, emails: Object.keys(byTeacher).length };
-}
-
-function sendReports_(students, opt) {
-  const url = appUrl_();
-  if (!url) throw new Error('The web app link is not known yet. Open the web app once (or set "Web App URL" in Settings).');
-  const rows = readTable_('Reports');
-  const now = new Date();
-  const byTeacher = {};
-  students.forEach(function (s) {
-    s.teachers.forEach(function (t) {
-      if (opt.only && opt.only.indexOf(t) < 0) return;
-      const row = rows.find(function (r) { return String(r['Student ID']) === s.id && norm_(r['Teacher Email']) === t; });
-      if (row) updateRow_('Reports', row._row, { 'Sent At': now, 'Sent By': opt.by, 'Read At': '' });
-      else appendRow_('Reports', { 'Student ID': s.id, 'Teacher Email': t, 'Sent At': now, 'Sent By': opt.by });
-      (byTeacher[t] = byTeacher[t] || []).push(s);
-    });
-  });
-  const staff = staffMap_();
-  Object.keys(byTeacher).forEach(function (t) {
-    const list = byTeacher[t];
-    const hello = staff[t] ? staff[t].name.split(' ')[0] : '';
-    let body = '<p>Hi' + (hello ? ' ' + esc_(hello) : '') + ',</p><p>' + esc_(opt.byName) + ' has shared the 504 plan summary ' +
-      '(strengths, areas of need, and accommodations) for ' + (list.length === 1 ? 'a student' : list.length + ' students') + ' in your class.</p>' +
-      '<ul style="padding-left:20px">' + list.map(function (s) {
-        return '<li style="margin:6px 0"><a href="' + url + '?p=' + encodeURIComponent(s.id) + '">' + esc_(emailName_(s.name)) + '</a>' +
-          (s.grade ? ' &middot; grade ' + esc_(s.grade) : '') + '</li>';
-      }).join('') + '</ul><p>Please read ' + (list.length === 1 ? 'it' : 'each one') + ' and click <b>I have read this</b>.</p>';
-    if (opt.note) body += '<p style="border-left:3px solid #cbd5e1;padding:4px 10px;color:#334155"><b>Note:</b> ' + esc_(opt.note) + '</p>';
-    body += '<p style="color:#64748b;font-size:13px">You will be asked to sign in with your school Google account. You can reply to this email with questions.</p>';
-    sendMail_(t, '504 plan summary: ' + (list.length === 1 ? emailName_(list[0].name) : list.length + ' students'),
-      emailShell_('504 plan summary', body, url, 'Open my students'), opt.by);
-  });
-  return { ok: true, emails: Object.keys(byTeacher).length };
 }
 
 /** One email per teacher listing every student they are being asked about. */
@@ -627,7 +551,6 @@ function staffMap_() {
 function toStudent_(r) {
   return {
     id: String(r['Student ID']), name: String(r.Name || ''), grade: String(r.Grade === 0 ? '0' : (r.Grade || '')),
-    strengths: String(r.Strengths || ''), needs: String(r['Areas of Need'] || ''),
     accommodations: lines_(r.Accommodations), teachers: emails_(r.Teachers), team: emails_(r.Team),
     checkInDays: Number(r['Check-in Every (days)']) || 0, lastCheckIn: iso_(r['Last Check-in']),
     lastCheckInDate: r['Last Check-in'] || null,
@@ -804,8 +727,6 @@ function loadSampleData() {
     const id = 'SAMPLE-' + (ki + 1);
     appendRow_('Students', {
       'Student ID': id, Name: k[0], Grade: k[1], Accommodations: k[2].join('\n'),
-      Strengths: 'Curious and asks good questions.\nStrong verbal reasoning; works well with a partner.',
-      'Areas of Need': 'Getting started on longer written tasks.\nKeeping track of materials and due dates.',
       Teachers: teachers.concat(ki === 0 ? [me] : []).join(', '), Team: me, Active: 'Yes', Notes: 'Made-up sample student.',
     });
     for (let round = 6; round >= 0; round--) {
@@ -842,10 +763,6 @@ function loadSampleData() {
       });
     }
   });
-  appendRow_('Reports', { 'Student ID': 'SAMPLE-1', 'Teacher Email': me, 'Sent At': now, 'Sent By': me });
-  teachers.forEach(function (t, i) {
-    appendRow_('Reports', { 'Student ID': 'SAMPLE-1', 'Teacher Email': t, 'Sent At': addDays_(now, -80), 'Sent By': me, 'Read At': i < 3 ? addDays_(now, -78 + i) : '' });
-  });
   // One pending request addressed to you, so you can try the teacher form.
   appendRow_('Requests', {
     'Request ID': Utilities.getUuid(), Created: now, 'Created By': me, 'Student ID': 'SAMPLE-1', 'Teacher Email': me,
@@ -858,7 +775,6 @@ function removeSampleData() {
     const sh = sheet_(name);
     readTable_(name).reverse().forEach(function (r) { if (test(r)) sh.deleteRow(r._row); });
   };
-  drop('Reports', function (r) { return String(r['Student ID']).indexOf('SAMPLE-') === 0; });
   drop('Responses', function (r) { return String(r['Student ID']).indexOf('SAMPLE-') === 0; });
   drop('Requests', function (r) { return String(r['Student ID']).indexOf('SAMPLE-') === 0; });
   drop('Students', function (r) { return String(r['Student ID']).indexOf('SAMPLE-') === 0; });

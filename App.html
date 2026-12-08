@@ -216,18 +216,6 @@ function trendText(st) {
   if (st.avg === null) return '';
   return st.trend === 'up' ? '▲ improving' : st.trend === 'down' ? '▼ declining' : '● steady';
 }
-function report(studentId, teacher) { return D.reports.filter(function (r) { return r.studentId === studentId && r.teacher === teacher; })[0]; }
-function myUnread() { return D.reports.filter(function (r) { return r.teacher === D.me.email && r.sentAt && !r.readAt && student(r.studentId); }); }
-function paras(text) { return String(text).split(/\n+/).filter(function (x) { return x.trim(); }).map(function (x) { return h('li', null, x); }); }
-/** The plan summary that goes to teachers: strengths, areas of need, accommodations. */
-function summaryCards(st) {
-  var box = function (title, text) {
-    return h('div', { class: 'card' }, h('h3', null, title), text ? h('ul', { style: 'margin:0;padding-left:20px' }, paras(text)) : h('p', { class: 'muted', style: 'margin:0' }, 'Nothing listed yet.'));
-  };
-  return [h('div', { class: 'grid2' }, box('Strengths', st.strengths), box('Areas of need', st.needs)),
-    h('div', { class: 'card' }, h('h3', null, 'Accommodations'),
-      st.accommodations.length ? h('ul', { style: 'margin:0;padding-left:20px' }, st.accommodations.map(function (a) { return h('li', null, a); })) : h('p', { class: 'muted', style: 'margin:0' }, 'None listed.'))];
-}
 function flash(text, err) { V.flash = { text: text, err: !!err }; }
 
 // ------------------------------------------------------------------ charts
@@ -363,9 +351,8 @@ function startView() {
       if (q && q.status === 'Responded') flash('Thank you — that check-in was already submitted.');
       V.view = 'mine'; return;
     }
-    if (params.p && student(params.p) && student(params.p).alsoTeacher) { V.view = 'profile'; V.arg = params.p; return; }
     if (params.s && student(params.s) && student(params.s).access === 'team') { V.view = 'student'; V.arg = params.s; return; }
-    V.view = (mine.length || myUnread().length || !teamStudents().length) ? 'mine' : 'students';
+    V.view = (mine.length || !teamStudents().length) ? 'mine' : 'students';
   };
   return new Promise(function (resolve) {
     var finish = function (params) { done(params || {}); resolve(); };
@@ -389,17 +376,17 @@ function render() {
   document.getElementById('who').textContent = D.me.name + ' · ' + D.me.role;
   var mine = D.requests.filter(function (q) { return q.teacher === D.me.email && q.status === 'Pending'; });
   var isTeam = teamStudents().length > 0 || D.canAddStudents;
-  var tabs = [['mine', 'My students', mine.length + myUnread().length]];
+  var tabs = [['mine', 'My check-ins', mine.length]];
   if (isTeam) tabs.push(['students', 'Students'], ['analysis', 'Analysis']);
   if (D.me.role === 'Admin') tabs.push(['admin', 'Staff & settings']);
   var nav = document.getElementById('nav');
   nav.textContent = '';
-  var current = { form: 'mine', profile: 'mine', student: 'students' }[V.view] || V.view;
+  var current = { form: 'mine', student: 'students' }[V.view] || V.view;
   tabs.forEach(function (t) {
     add(nav, h('button', { class: current === t[0] ? 'on' : '', onclick: function () { go(t[0]); } }, t[1], t[2] ? h('span', { class: 'badge' }, t[2]) : null));
   });
   if (V.flash) { add(main, h('div', { class: 'msg' + (V.flash.err ? ' err' : '') }, V.flash.text)); V.flash = null; }
-  var views = { profile: viewProfile, mine: viewMine, form: viewForm, students: viewStudents, student: viewStudent, analysis: viewAnalysis, admin: viewAdmin };
+  var views = { mine: viewMine, form: viewForm, students: viewStudents, student: viewStudent, analysis: viewAnalysis, admin: viewAdmin };
   add(main, (views[V.view] || viewMine)());
 }
 function busy(btn, promise, okText) {
@@ -429,9 +416,9 @@ function viewMine() {
   var myStudents = D.students.filter(function (x) { return x.alsoTeacher && x.active; });
   var past = D.responses.filter(function (r) { return r.teacher === D.me.email; }).sort(byTime).reverse();
   return h('div', null,
-    h('h2', null, 'My students'),
-    h('p', { class: 'sub' }, 'Plan summaries for your students with 504 plans, and short check-ins you have been asked to complete.'),
-    h('div', { class: 'card' }, h('h3', null, 'Check-ins waiting for you'),
+    h('h2', null, 'My check-ins'),
+    h('p', { class: 'sub' }, 'Short check-ins you have been asked to complete. Each takes about two minutes.'),
+    h('div', { class: 'card' }, h('h3', null, 'Waiting for you'),
       mine.length ? h('div', { class: 'tablewrap' }, h('table', null,
         h('thead', null, h('tr', null, h('th', null, 'Student'), h('th', null, 'Asked by'), h('th', null, 'Due'), h('th', null, 'Note'), h('th'))),
         h('tbody', null, mine.map(function (q) {
@@ -443,13 +430,9 @@ function viewMine() {
         : h('p', { class: 'empty' }, 'You are all caught up. Thank you!')),
     myStudents.length ? h('div', { class: 'card' }, h('h3', null, 'My students with 504 plans'),
       h('div', { class: 'tablewrap' }, h('table', null,
-        h('thead', null, h('tr', null, h('th', null, 'Student'), h('th', null, 'Grade'), h('th', null, 'Plan summary'), h('th', null, 'Accommodations'), h('th'))),
+        h('thead', null, h('tr', null, h('th', null, 'Student'), h('th', null, 'Grade'), h('th', null, 'Accommodations'), h('th'))),
         h('tbody', null, myStudents.map(function (st) {
-          var rp = report(st.id, D.me.email);
-          var unread = rp && rp.sentAt && !rp.readAt;
           return h('tr', null, h('td', null, h('b', null, st.name)), h('td', null, st.grade),
-            h('td', null, h('button', { class: unread ? 'btn small' : 'btn plain small', onclick: function () { go('profile', st.id); } }, unread ? 'Please read' : 'View'),
-              rp && rp.readAt ? h('div', { class: 'hint' }, 'Read ' + day(rp.readAt)) : null),
             h('td', null, st.accommodations.map(function (a) { return h('span', { class: 'tag' }, a); })),
             h('td', { class: 'num' }, h('button', { class: 'btn plain small', onclick: function () { go('form', { studentId: st.id }); } }, 'Share an update')));
         }))))) : null,
@@ -461,24 +444,6 @@ function viewMine() {
           return h('tr', null, h('td', null, dayY(r.at)), h('td', null, st ? st.name : ''), h('td', { class: 'num' }, fmt(r.average)),
             h('td', null, [r.goingWell, r.concerns].filter(String).join(' — ')));
         }))))) : null);
-}
-
-function viewProfile() {
-  var st = student(V.arg);
-  if (!st || !st.alsoTeacher) return h('div', { class: 'msg err' }, 'That student could not be found.');
-  var rp = report(st.id, D.me.email);
-  return h('div', null,
-    h('div', { class: 'bar-actions noprint' }, h('button', { class: 'link', onclick: function () { go('mine'); } }, '← My students'), h('span', { class: 'spacer' }),
-      h('button', { class: 'btn plain', onclick: function () { go('form', { studentId: st.id }); } }, 'Share an update'),
-      h('button', { class: 'btn plain', onclick: function () { window.print(); } }, 'Print')),
-    h('h2', null, st.name),
-    h('p', { class: 'sub' }, (st.grade ? 'Grade ' + st.grade + ' · ' : '') + '504 plan summary' + (rp && rp.by.indexOf('@') > 0 ? ' · shared by ' + staffName(rp.by) + ' on ' + day(rp.sentAt) : ''),
-      h('span', { class: 'printonly' }, 'Confidential student record')),
-    summaryCards(st),
-    h('div', { class: 'card noprint' }, rp && rp.readAt
-      ? h('p', { style: 'margin:0' }, h('span', { class: 'chip good' }, h('i'), 'You confirmed reading this on ' + dayY(rp.readAt) + '.'))
-      : [h('p', { style: 'margin-top:0' }, 'Please confirm once you have read this summary. Questions? Reply to the email you received.'),
-        h('button', { class: 'btn', onclick: function (ev) { busy(ev.target, call('api_ackReport', st.id), 'Thank you — marked as read.').catch(function () {}); } }, 'I have read this')]));
 }
 
 function viewForm() {
@@ -545,10 +510,9 @@ function viewStudents() {
   var inactive = list.filter(function (x) { return !x.active; });
   var picked = {};
   var sendBtn = h('button', { class: 'btn', disabled: true, onclick: function () { sendDialog(Object.keys(picked)); } }, 'Request check-ins');
-  var repBtn = h('button', { class: 'btn plain', disabled: true, onclick: function () { sendDialog(Object.keys(picked), true); } }, 'Send plan summaries');
   var refresh = function () {
     var n = Object.keys(picked).length;
-    sendBtn.disabled = !n; repBtn.disabled = !n;
+    sendBtn.disabled = !n;
     sendBtn.textContent = n ? 'Request check-ins (' + n + ')' : 'Request check-ins';
   };
   var boxes = [];
@@ -576,13 +540,13 @@ function viewStudents() {
   var count = function (k) { return rows.filter(function (r) { return r.x.status === k; }).length; };
   return h('div', null,
     h('h2', null, 'Students'),
-    h('p', { class: 'sub' }, 'Tick students, then send their plan summaries to teachers or request check-ins. Click a name to see progress over time.'),
+    h('p', { class: 'sub' }, 'Tick students and choose “Request check-ins” to email their teachers. Click a name to see progress over time.'),
     h('div', { class: 'tiles' },
       tile(rows.length, 'Active students'), tile(count('bad'), 'Need attention'),
       tile(rows.reduce(function (a, r) { return a + r.x.pending.length; }, 0), 'Check-ins waiting on teachers'),
       tile(rows.reduce(function (a, r) { return a + r.x.followUps.length; }, 0), 'Open follow-ups')),
     h('div', { class: 'card' },
-      h('div', { class: 'bar-actions' }, search, h('span', { class: 'spacer' }), repBtn, sendBtn,
+      h('div', { class: 'bar-actions' }, search, h('span', { class: 'spacer' }), sendBtn,
         D.canAddStudents ? h('button', { class: 'btn plain', onclick: function () { studentDialog(null); } }, '+ Add student') : null),
       rows.length ? h('div', { class: 'tablewrap' }, h('table', null,
         h('thead', null, h('tr', null, h('th', null, all), h('th', null, 'Student'), h('th', null, 'Grade'), h('th', null, 'Status'),
@@ -593,7 +557,7 @@ function viewStudents() {
 }
 function tile(n, label) { return h('div', { class: 'tile' }, h('div', { class: 'n' }, n), h('div', { class: 'l' }, label)); }
 
-function sendDialog(ids, isReport) {
+function sendDialog(ids) {
   var sts = ids.map(student).filter(Boolean);
   var teacherBoxes = [];
   var one = sts.length === 1 ? sts[0] : null;
@@ -601,20 +565,18 @@ function sendDialog(ids, isReport) {
   var total = 0;
   sts.forEach(function (x) { total += x.teachers.length; });
   var body = h('div', null,
-    h('p', null, isReport ? 'Email the plan summary (strengths, areas of need, accommodations) to the teachers of: ' : 'Email a short check-in form to the teachers of: ', h('b', null, sts.map(function (x) { return x.name; }).join(', ')), '.'),
+    h('p', null, 'Email a short check-in form to the teachers of: ', h('b', null, sts.map(function (x) { return x.name; }).join(', ')), '.'),
     one ? h('div', { style: 'margin-bottom:12px' }, one.teachers.length ? one.teachers.map(function (t) {
       var b = h('input', { type: 'checkbox', checked: true, value: t });
       teacherBoxes.push(b);
       return h('label', { style: 'display:block' }, b, ' ' + staffLabel(t));
     }) : h('p', { class: 'msg err' }, 'This student has no teachers listed yet. Edit the student to add them.'))
-      : h('p', { class: 'hint' }, 'Up to ' + total + (isReport ? ' summaries' : ' requests') + '. Each teacher gets one email listing all of their students.'),
+      : h('p', { class: 'hint' }, 'Up to ' + total + ' requests. Each teacher gets one email listing all of their students.'),
     h('label', { class: 'f' }, h('span', null, 'Note to teachers ', h('small', null, '(optional)')), note));
-  if (isReport) note.placeholder = 'Example: Please review before the first week of the new term.';
-  var dlg = dialog(isReport ? 'Send plan summaries' : 'Request check-ins', body, h('button', { class: 'btn', onclick: function (ev) {
+  var dlg = dialog('Request check-ins', body, h('button', { class: 'btn', onclick: function (ev) {
     var only = one ? teacherBoxes.filter(function (b) { return b.checked; }).map(function (b) { return b.value; }) : null;
     if (one && !only.length) { alert('Choose at least one teacher.'); return; }
-    busy(ev.target, call(isReport ? 'api_sendReports' : 'api_sendRequests', { studentIds: ids, teachers: only, note: note.value }), function (res) {
-      if (isReport) return 'Plan summaries sent in ' + res.emails + ' email' + (res.emails === 1 ? '' : 's') + '.';
+    busy(ev.target, call('api_sendRequests', { studentIds: ids, teachers: only, note: note.value }), function (res) {
       return 'Sent ' + res.created + ' request' + (res.created === 1 ? '' : 's') + ' in ' + res.emails + ' email' + (res.emails === 1 ? '' : 's') + '.' +
         (res.skipped ? ' ' + res.skipped + ' skipped because a request is already waiting.' : '');
     }).then(function () { dlg.close(); }, function () {});
@@ -625,9 +587,6 @@ function studentDialog(st) {
   var f = {
     name: h('input', { type: 'text', value: st ? st.name : '' }),
     grade: h('input', { type: 'text', value: st ? st.grade : '', style: 'width:100px' }),
-    strengths: h('textarea', { placeholder: 'One per line' }),
-    needs: h('textarea', { placeholder: 'One per line' }),
-    sendToNew: h('input', { type: 'checkbox', checked: true }),
     acc: h('textarea', { placeholder: 'One per line, for example:\nExtended time (1.5x) on tests\nPreferential seating' }),
     teachers: h('textarea', { placeholder: 'teacher1@school.org, teacher2@school.org' }),
     team: h('textarea', { placeholder: 'Paras, counselors or case managers who may see this student\'s check-ins' }),
@@ -636,26 +595,22 @@ function studentDialog(st) {
     notes: h('textarea'),
     active: h('input', { type: 'checkbox', checked: st ? st.active : true }),
   };
-  if (st) { f.strengths.value = st.strengths; f.needs.value = st.needs; f.acc.value = st.accommodations.join('\n'); f.teachers.value = st.teachers.join(', '); f.team.value = st.team.join(', '); f.notes.value = st.notes; }
+  if (st) { f.acc.value = st.accommodations.join('\n'); f.teachers.value = st.teachers.join(', '); f.team.value = st.team.join(', '); f.notes.value = st.notes; }
   if (st && st.checkInDays && [7, 14, 30, 45, 90].indexOf(st.checkInDays) < 0) f.days.appendChild(h('option', { value: st.checkInDays, selected: true }, 'Every ' + st.checkInDays + ' days'));
   var body = h('div', null,
     h('label', { class: 'f' }, h('span', null, 'Student name'), f.name),
     h('label', { class: 'f' }, h('span', null, 'Grade'), f.grade),
-    h('label', { class: 'f' }, h('span', null, 'Strengths ', h('small', null, '(shared with teachers)')), f.strengths),
-    h('label', { class: 'f' }, h('span', null, 'Areas of need ', h('small', null, '(shared with teachers)')), f.needs),
     h('label', { class: 'f' }, h('span', null, 'Accommodations ', h('small', null, '(one per line)')), f.acc),
-    h('label', { class: 'f' }, h('span', null, 'Teachers’ emails ', h('small', null, '— they receive the plan summary and check-in requests')), f.teachers,
-      h('label', { style: 'display:block;font-weight:normal;margin-top:4px' }, f.sendToNew, ' Email the plan summary to newly added teachers')),
+    h('label', { class: 'f' }, h('span', null, 'Teachers’ emails ', h('small', null, '— they receive check-in requests')), f.teachers),
     h('label', { class: 'f' }, h('span', null, 'Team emails ', h('small', null, '— they can see all check-ins for this student')), f.team),
     h('label', { class: 'f' }, h('span', null, 'Automatic check-ins'), f.days),
     h('label', { class: 'f' }, h('span', null, 'Notes ', h('small', null, '(team only)')), f.notes),
     h('label', null, f.active, ' Active'));
   var dlg = dialog(st ? 'Edit student' : 'Add student', body, h('button', { class: 'btn', onclick: function (ev) {
     busy(ev.target, call('api_saveStudent', {
-      id: st ? st.id : null, name: f.name.value, grade: f.grade.value, strengths: f.strengths.value, needs: f.needs.value, sendToNew: f.sendToNew.checked, accommodations: f.acc.value.split('\n'),
+      id: st ? st.id : null, name: f.name.value, grade: f.grade.value, accommodations: f.acc.value.split('\n'),
       teachers: f.teachers.value, team: f.team.value, checkInDays: Number(f.days.value), notes: f.notes.value, active: f.active.checked,
-    }), function (res) { return 'Saved.' + (res.sent ? ' Plan summary emailed to ' + res.sent + ' new teacher' + (res.sent === 1 ? '' : 's') + '.' : ''); })
-      .then(function () { dlg.close(); }, function () {});
+    }), 'Saved.').then(function () { dlg.close(); }, function () {});
   } }, 'Save'));
 }
 
@@ -691,7 +646,6 @@ function viewStudent() {
     h('div', { class: 'bar-actions noprint' },
       h('button', { class: 'link', onclick: function () { go('students'); } }, '← All students'), h('span', { class: 'spacer' }),
       h('button', { class: 'btn', onclick: function () { sendDialog([st.id]); } }, 'Request check-in'),
-      h('button', { class: 'btn plain', onclick: function () { sendDialog([st.id], true); } }, 'Send plan summary'),
       D.canAddStudents ? h('button', { class: 'btn plain', onclick: function () { studentDialog(st); } }, 'Edit') : null,
       h('button', { class: 'btn plain', onclick: function () { csv(rs, st.name); } }, 'Download CSV'),
       h('button', { class: 'btn plain', onclick: function () { window.print(); } }, 'Print report')),
@@ -702,18 +656,14 @@ function viewStudent() {
       h('div', { class: 'tile' }, h('div', { class: 'n' }, fmt(x.avg)), h('div', { class: 'l' }, 'Latest average (1–5)')),
       h('div', { class: 'tile' }, h('div', { style: 'padding:8px 0 6px' }, chip(x.status)), h('div', { class: 'l' }, trendText(x) || 'Status')),
       tile(rs.length, 'Check-ins received'), tile(x.pending.length, 'Waiting on teachers')),
-    summaryCards(st),
-    h('div', { class: 'card' }, h('h3', null, 'Teachers and team'),
-      st.teachers.length ? h('div', { class: 'tablewrap' }, h('table', null,
-        h('thead', null, h('tr', null, h('th', null, 'Teacher'), h('th', null, 'Plan summary sent'), h('th', null, 'Read by teacher'))),
-        h('tbody', null, st.teachers.map(function (t) {
-          var rp = report(st.id, t);
-          return h('tr', null, h('td', null, staffLabel(t)), h('td', null, rp && rp.sentAt ? day(rp.sentAt) : h('span', { class: 'muted' }, 'Not sent')),
-            h('td', null, rp && rp.readAt ? h('span', { class: 'chip good' }, h('i'), day(rp.readAt)) : rp && rp.sentAt ? h('span', { class: 'chip warn' }, h('i'), 'Not yet') : ''));
-        })))) : h('p', { class: 'muted' }, 'No teachers listed yet.'),
-      h('p', { style: 'margin:10px 0 0' }, h('b', null, 'Team: '), st.team.map(staffName).join(', ') || 'none',
-        h('b', null, ' · Automatic check-ins: '), st.checkInDays ? 'every ' + st.checkInDays + ' days' : 'off'),
-      st.notes ? h('p', { class: 'muted', style: 'margin:6px 0 0' }, 'Team notes: ' + st.notes) : null),
+    h('div', { class: 'grid2' },
+      h('div', { class: 'card' }, h('h3', null, 'Accommodations'),
+        st.accommodations.length ? h('ul', { style: 'margin:0;padding-left:20px' }, st.accommodations.map(function (a) { return h('li', null, a); })) : h('p', { class: 'muted' }, 'None listed.'),
+        st.notes ? h('p', { class: 'muted', style: 'margin-bottom:0' }, 'Notes: ' + st.notes) : null),
+      h('div', { class: 'card' }, h('h3', null, 'People'),
+        h('div', null, h('b', null, 'Teachers: '), st.teachers.map(staffLabel).join(', ') || 'none'),
+        h('div', null, h('b', null, 'Team: '), st.team.map(staffName).join(', ') || 'none'),
+        h('div', null, h('b', null, 'Automatic check-ins: '), st.checkInDays ? 'every ' + st.checkInDays + ' days' : 'off'))),
     h('div', { class: 'card' },
       h('div', { class: 'bar-actions', style: 'margin-bottom:4px' }, h('h3', { style: 'margin:0' }, 'Ratings over time'), h('span', { class: 'spacer' }), h('span', { class: 'noprint' }, mode)),
       h('p', { class: 'hint', style: 'margin:0' }, 'Weekly average of teacher ratings. 1 = significant concern, 5 = doing very well.'),
@@ -834,7 +784,7 @@ function viewAdmin() {
     ['Response Due (days)', 'Days teachers have to respond', 'number'],
     ['Reminder After (days)', 'Send a reminder after this many days (0 = never)', 'number'],
     ['Max Reminders', 'Most reminders per request', 'number'],
-    ['Student Name In Emails', 'How students are named in emails', ['first-initial', 'full', 'initials'], 'first-initial = “Avery E.” Plan details are never put in the email itself.'],
+    ['Student Name In Emails', 'How students are named in emails', ['first-initial', 'full', 'initials'], 'first-initial = “Avery E.”'],
     ['Notify Requester On Response', 'Email the requester when a teacher responds', ['Yes', 'No']],
     ['Pause Automation', 'Pause reminders and automatic check-ins (vacations)', ['No', 'Yes']],
     ['Allowed Email Domain', 'Only allow staff emails ending in @', 'text', 'Leave blank to allow any address.'],

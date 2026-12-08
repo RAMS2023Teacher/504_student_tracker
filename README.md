@@ -2,7 +2,6 @@
 
 A simple replacement for the shared Google Doc used to collect teacher feedback on students with 504 plans.
 
-- **Plan summaries go to gen ed teachers**: each student has strengths, areas of need, and accommodations. Send the summary to the student's teachers in one click (new teachers get it automatically). Teachers click *I have read this*, and you can see who has and has not.
 - **Paras / case managers** tick students and click *Request check-ins*. Each teacher gets **one email** with a link.
 - **Teachers** answer a two-minute form (1–5 ratings, how each accommodation is working, comments, "please follow up with me"). They can also reply to the email, or share an update without being asked.
 - **Automatic**: reminders for unanswered requests, optional recurring check-ins per student (weekly, every 2 weeks, monthly…), and an email to the student's team when a teacher flags a concern.
@@ -13,9 +12,9 @@ Everything runs inside your school Google account (one Google Sheet + Apps Scrip
 
 ![Students](docs/students.png)
 
-| Plan summary a teacher sees | Teacher check-in form | Analysis |
-|---|---|---|
-| ![Plan summary](docs/plan-summary.png) | ![Teacher form](docs/teacher-form.png) | ![Analysis](docs/analysis.png) |
+| Teacher form | Analysis |
+|---|---|
+| ![Teacher form](docs/teacher-form.png) | ![Analysis](docs/analysis.png) |
 
 ## Install (about 10 minutes, once)
 
@@ -38,8 +37,8 @@ To update later, paste the new files over the old ones and choose **Deploy → M
 | Who | What they do |
 |---|---|
 | Admin | *Staff & settings*: add people by email, set reminder timing, pause automation over vacations. |
-| Para / case manager | *Students*: add students (strengths, areas of need, accommodations, teachers' emails, team emails), send plan summaries, request check-ins, read results, mark follow-ups done. |
-| Teacher | Click the email link → read the plan summary or fill in the check-in form. *My students* lists their students, each plan summary, and anything waiting. |
+| Para / case manager | *Students*: add students (accommodations, teachers' emails, team emails), request check-ins, read results, mark follow-ups done. |
+| Teacher | Click the email link → fill in the form. *My check-ins* lists anything waiting and their students' accommodations. |
 
 Adding a student and typing teacher or team emails automatically gives those people access — there is no separate invitation step. To remove someone, untick **Can sign in** under *Staff & settings*.
 
@@ -47,7 +46,7 @@ Adding a student and typing teacher or team emails automatically gives those peo
 
 - Access is checked on every request against the **Staff** tab, using the person's Google sign-in. Links in emails do not work without signing in as the right person.
 - Keep the spreadsheet itself unshared. Anyone with access to the sheet can see everything.
-- Emails name students as "First L." by default and contain only a link — never strengths, needs, accommodations, or teacher comments. Those are shown after sign-in.
+- Emails name students as "First L." by default and never include teacher comments (changeable in Settings).
 - Only addresses in your school's domain can be added (changeable in Settings).
 - Check with your district about where 504 records may be stored before entering real student data.
 
