@@ -417,7 +417,7 @@ function viewMine() {
   var past = D.responses.filter(function (r) { return r.teacher === D.me.email; }).sort(byTime).reverse();
   return h('div', null,
     h('h2', null, 'My check-ins'),
-    h('p', { class: 'sub' }, 'Short check-ins you have been asked to complete. Each takes about two minutes.'),
+    h('p', { class: 'sub' }, 'Short check-ins on what you are seeing in class: strengths, weaknesses, and the accommodations you are using. Each takes about two minutes.'),
     h('div', { class: 'card' }, h('h3', null, 'Waiting for you'),
       mine.length ? h('div', { class: 'tablewrap' }, h('table', null,
         h('thead', null, h('tr', null, h('th', null, 'Student'), h('th', null, 'Asked by'), h('th', null, 'Due'), h('th', null, 'Note'), h('th'))),
@@ -438,11 +438,11 @@ function viewMine() {
         }))))) : null,
     past.length ? h('div', { class: 'card' }, h('h3', null, 'My past responses'),
       h('div', { class: 'tablewrap' }, h('table', null,
-        h('thead', null, h('tr', null, h('th', null, 'Date'), h('th', null, 'Student'), h('th', { class: 'num' }, 'Average'), h('th', null, 'Comments'))),
+        h('thead', null, h('tr', null, h('th', null, 'Date'), h('th', null, 'Student'), h('th', { class: 'num' }, 'Average'), h('th', null, 'Strengths — weaknesses'))),
         h('tbody', null, past.slice(0, 40).map(function (r) {
           var st = student(r.studentId);
           return h('tr', null, h('td', null, dayY(r.at)), h('td', null, st ? st.name : ''), h('td', { class: 'num' }, fmt(r.average)),
-            h('td', null, [r.goingWell, r.concerns].filter(String).join(' — ')));
+            h('td', null, [r.strengths, r.weaknesses].filter(String).join(' — ')));
         }))))) : null);
 }
 
@@ -463,18 +463,22 @@ function viewForm() {
       D.areas.map(function (a, i) {
         return h('div', { class: 'q' }, h('div', { class: 'name' }, a), radios('area' + i, ['1', '2', '3', '4', '5', 'N/A'], SCALE.slice(1).concat('Not observed')));
       })),
-    st.accommodations.length ? h('div', { class: 'card' },
-      h('h3', null, '2. Accommodations'),
-      h('p', { class: 'hint' }, 'For each one: how often is it used in your class, and does it seem to help?'),
+    h('div', { class: 'card' },
+      h('h3', null, '2. Strengths and weaknesses you are seeing'),
+      h('label', { class: 'f' }, h('span', null, 'Strengths'), h('textarea', { name: 'strengths', maxlength: 4000, placeholder: 'What is this student doing well in your class?' })),
+      h('label', { class: 'f', style: 'margin-bottom:0' }, h('span', null, 'Weaknesses'), h('textarea', { name: 'weaknesses', maxlength: 4000, placeholder: 'Where is this student struggling in your class?' }))),
+    h('div', { class: 'card' },
+      h('h3', null, '3. Accommodations you are using'),
+      st.accommodations.length ? h('p', { class: 'hint' }, 'For each one: how often do you use it in your class, and does it seem to help?') : null,
       st.accommodations.map(function (a, i) {
         return h('div', { class: 'q' }, h('div', { class: 'name' }, a),
-          h('div', { class: 'hint' }, 'Used in my class'), radios('used' + i, USED),
+          h('div', { class: 'hint' }, 'I use this'), radios('used' + i, USED),
           h('div', { class: 'hint', style: 'margin-top:8px' }, 'Is it helping?'), radios('help' + i, HELPING));
-      })) : null,
+      }),
+      h('label', { class: 'f', style: 'margin:12px 0 0' }, h('span', null, 'Other accommodations or supports you are using'),
+        h('textarea', { name: 'otherSupports', maxlength: 4000, placeholder: 'Anything not listed above that you do for this student' }))),
     h('div', { class: 'card' },
-      h('h3', null, (st.accommodations.length ? '3' : '2') + '. Comments'),
-      h('label', { class: 'f' }, h('span', null, 'What is going well?'), h('textarea', { name: 'goingWell', maxlength: 4000 })),
-      h('label', { class: 'f' }, h('span', null, 'Any concerns?'), h('textarea', { name: 'concerns', maxlength: 4000 })),
+      h('h3', null, '4. Anything else'),
       h('label', { class: 'f' }, h('span', null, 'Current grade ', h('small', null, '(optional)')), h('input', { type: 'text', name: 'grade', style: 'width:140px', maxlength: 40 })),
       h('label', null, h('input', { type: 'checkbox', name: 'followUp' }), ' I would like someone to follow up with me about this student.')),
     h('div', { class: 'bar-actions' },
@@ -491,7 +495,7 @@ function viewForm() {
     });
     busy(form.querySelector('button[type=submit]'), call('api_submitResponse', {
       requestId: req ? req.id : null, studentId: st.id, ratings: ratings, accommodations: acc,
-      goingWell: fd.get('goingWell'), concerns: fd.get('concerns'), grade: fd.get('grade'), followUp: !!fd.get('followUp'),
+      strengths: fd.get('strengths'), weaknesses: fd.get('weaknesses'), otherSupports: fd.get('otherSupports'), grade: fd.get('grade'), followUp: !!fd.get('followUp'),
     }), 'Thank you! Your check-in for ' + st.name + ' was saved.').then(function () { go('mine'); }, function () {});
   });
   return h('div', null,
@@ -677,10 +681,25 @@ function viewStudent() {
             h('button', { class: 'btn plain small noprint', onclick: act(q, 'remind') }, 'Remind'),
             h('button', { class: 'btn plain small noprint', onclick: act(q, 'cancel') }, 'Cancel'));
         }) : h('p', { class: 'empty' }, 'No requests are waiting.'))),
-    h('div', { class: 'card' }, h('h3', null, 'How the accommodations are working'), accTable(rs, st.accommodations)),
+    h('div', { class: 'grid2' }, seeing(rs, 'strengths', 'Strengths teachers are seeing'), seeing(rs, 'weaknesses', 'Weaknesses teachers are seeing')),
+    h('div', { class: 'card' }, h('h3', null, 'Accommodations teachers are using'), accTable(rs, st.accommodations),
+      seeingList(rs, 'otherSupports').length ? [h('h3', { style: 'margin-top:16px' }, 'Other supports teachers are using'), seeingList(rs, 'otherSupports')] : null),
     h('div', { class: 'card' }, h('h3', null, 'Teacher check-ins'),
       rs.length ? [rs.slice().reverse().slice(0, V.showAll ? rs.length : 6).map(responseCard),
         rs.length > 6 && !V.showAll ? h('button', { class: 'btn plain noprint', onclick: function () { V.showAll = true; render(); } }, 'Show all ' + rs.length + ' check-ins') : null] : h('p', { class: 'empty' }, 'No check-ins yet. Choose “Request check-in” to ask this student’s teachers.')));
+}
+/** Most recent non-empty comment from each teacher for one field. */
+function seeingList(rs, field) {
+  var latest = {};
+  rs.forEach(function (r) { if (r[field]) latest[r.teacher] = r; });
+  return Object.keys(latest).map(function (t) { return latest[t]; }).sort(byTime).reverse().map(function (r) {
+    return h('p', { style: 'margin:0 0 8px' }, h('b', null, ((D.staff[r.teacher] && D.staff[r.teacher].subject) || staffName(r.teacher)) + ': '), r[field], h('span', { class: 'muted' }, ' (' + day(r.at) + ')'));
+  });
+}
+function seeing(rs, field, title) {
+  var list = seeingList(rs, field);
+  return h('div', { class: 'card' }, h('h3', null, title), h('p', { class: 'hint', style: 'margin-top:-6px' }, 'Latest from each teacher'),
+    list.length ? list : h('p', { class: 'muted', style: 'margin:0' }, 'Nothing reported yet.'));
 }
 function responseCard(r) {
   var fu = null;
@@ -691,12 +710,13 @@ function responseCard(r) {
   return h('div', { class: 'resp' },
     h('div', { class: 'hd' }, h('b', null, staffLabel(r.teacher)), h('span', { class: 'muted' }, dayY(r.at) + ' · average ' + fmt(r.average) + (r.grade ? ' · grade ' + r.grade : ''))),
     h('div', null, Object.keys(r.ratings).map(function (a) { return h('span', { class: 'tag' }, a + ': ' + r.ratings[a]); })),
-    r.goingWell ? h('p', null, h('b', null, 'Going well: '), r.goingWell) : null,
-    r.concerns ? h('p', null, h('b', null, 'Concerns: '), r.concerns) : null,
+    r.strengths ? h('p', null, h('b', null, 'Strengths: '), r.strengths) : null,
+    r.weaknesses ? h('p', null, h('b', null, 'Weaknesses: '), r.weaknesses) : null,
+    r.otherSupports ? h('p', null, h('b', null, 'Other supports used: '), r.otherSupports) : null,
     fu);
 }
 function csv(responses, name) {
-  var head = ['Date', 'Student', 'Teacher', 'Subject', 'Average'].concat(D.areas, ['Going well', 'Concerns', 'Current grade', 'Follow up requested', 'Accommodations']);
+  var head = ['Date', 'Student', 'Teacher', 'Subject', 'Average'].concat(D.areas, ['Strengths', 'Weaknesses', 'Other supports used', 'Current grade', 'Follow up requested', 'Accommodations']);
   var cell = function (v) {
     v = String(v === null || v === undefined ? '' : v);
     if (/^[=+\-@]/.test(v)) v = "'" + v;
@@ -707,7 +727,7 @@ function csv(responses, name) {
     var st = student(r.studentId);
     var acc = Object.keys(r.accommodations).map(function (a) { return a + ' [used: ' + r.accommodations[a].used + '; helping: ' + r.accommodations[a].helping + ']'; }).join(' | ');
     lines.push([r.at.slice(0, 10), st ? st.name : '', staffName(r.teacher), r.subject, r.average]
-      .concat(D.areas.map(function (a) { return r.ratings[a] || ''; }), [r.goingWell, r.concerns, r.grade, r.followUp ? 'Yes' : 'No', acc]).map(cell).join(','));
+      .concat(D.areas.map(function (a) { return r.ratings[a] || ''; }), [r.strengths, r.weaknesses, r.otherSupports, r.grade, r.followUp ? 'Yes' : 'No', acc]).map(cell).join(','));
   });
   var a = h('a', { href: 'data:text/csv;charset=utf-8,' + encodeURIComponent(lines.join('\r\n')), download: '504 check-ins - ' + name + '.csv' });
   document.body.appendChild(a); a.click(); a.remove();
@@ -772,7 +792,7 @@ function viewAnalysis() {
             h('td', null, c === null ? '–' : (c > 0.15 ? '▲ up ' : c < -0.15 ? '▼ down ' : '● steady ') + (Math.abs(c) > 0.15 ? Math.abs(c).toFixed(1) : '')));
         })))) : h('p', { class: 'empty' }, 'No check-ins in this period yet.')),
     h('div', { class: 'card' }, h('h3', null, 'Requests answered, by teacher'), h('p', { class: 'hint' }, 'Teachers with the fewest answers are listed first.'), hbars(teacherRows)),
-    h('div', { class: 'card' }, h('h3', null, 'How accommodations are working — all students'), accTable(rs, null)));
+    h('div', { class: 'card' }, h('h3', null, 'Accommodations teachers are using — all students'), accTable(rs, null)));
 }
 
 // ------------------------------------------------------------------ admin
@@ -831,7 +851,7 @@ function staffDialog(p) {
     h('label', { class: 'f' }, h('span', null, 'School email'), f.email),
     h('label', { class: 'f' }, h('span', null, 'Name'), f.name),
     h('label', { class: 'f' }, h('span', null, 'Role'), f.role,
-      h('small', { style: 'display:block' }, 'Teacher: answers check-ins. Case Manager (paras, counselors): manages assigned students. Admin: sees everything.')),
+      h('small', { style: 'display:block' }, 'Teacher: answers check-ins. Case Manager (special ed teachers, paras, counselors): manages assigned students. Admin: sees everything.')),
     h('label', { class: 'f' }, h('span', null, 'Subject ', h('small', null, '(optional, shown on charts)')), f.subject),
     h('label', null, f.active, ' Can sign in'));
   var dlg = dialog(p ? 'Edit person' : 'Add person', body, h('button', { class: 'btn', onclick: function (ev) {

@@ -1,7 +1,8 @@
 /**
  * 504 Check-ins — a Google Sheets + Apps Script web app.
  *
- * Case managers / paras ask teachers for quick check-ins on students with 504 plans.
+ * Special ed teachers / case managers / paras ask gen ed teachers what they are seeing:
+ * strengths, weaknesses, and which accommodations they are using.
  * Teachers get an email, answer a short form, and the results are charted over time.
  * All data lives in this spreadsheet. Only people listed on the Staff tab can open the app.
  *
@@ -20,7 +21,7 @@ const SHEETS = {
   Requests: ['Request ID', 'Created', 'Created By', 'Student ID', 'Teacher Email', 'Status',
     'Due', 'Note', 'Type', 'Reminders Sent', 'Last Reminder', 'Responded At'],
   Responses: ['Response ID', 'Request ID', 'Timestamp', 'Student ID', 'Teacher Email', 'Subject',
-    'Average', 'Ratings', 'Accommodations', 'Going Well', 'Concerns', 'Current Grade',
+    'Average', 'Ratings', 'Accommodations', 'Strengths', 'Weaknesses', 'Other Supports', 'Current Grade',
     'Follow Up', 'Follow Up Done'],
 };
 
@@ -236,7 +237,7 @@ function api_submitResponse(p) {
       'Response ID': Utilities.getUuid(), 'Request ID': request ? request['Request ID'] : '', Timestamp: now,
       'Student ID': student.id, 'Teacher Email': me.email, Subject: me.subject, Average: average,
       Ratings: JSON.stringify(ratings), Accommodations: JSON.stringify(acc),
-      'Going Well': text_(p.goingWell), Concerns: text_(p.concerns), 'Current Grade': text_(p.grade, 40),
+      Strengths: text_(p.strengths), Weaknesses: text_(p.weaknesses), 'Other Supports': text_(p.otherSupports), 'Current Grade': text_(p.grade, 40),
       'Follow Up': followUp ? 'Yes' : 'No', 'Follow Up Done': '',
     });
     if (request) updateRow_('Requests', request._row, { Status: 'Responded', 'Responded At': now });
@@ -398,7 +399,7 @@ function sendTeacherEmail_(teacher, items, opt) {
   let body = '<p>Hi' + (hello ? ' ' + esc_(hello) : '') + ',</p>';
   body += opt.reminder
     ? '<p>A friendly reminder: a quick 504 check-in is still waiting for you.</p>'
-    : '<p>' + esc_(who) + ' is asking for a quick 504 check-in. It takes about two minutes per student.</p>';
+    : '<p>' + esc_(who) + ' is asking what you are seeing in class: strengths, weaknesses, and which accommodations you are using. It takes about two minutes per student.</p>';
   body += '<ul style="padding-left:20px">' + list + '</ul>';
   if (opt.note) body += '<p style="border-left:3px solid #cbd5e1;padding:4px 10px;color:#334155"><b>Note:</b> ' + esc_(opt.note) + '</p>';
   if (due) body += '<p>Please respond by <b>' + esc_(due) + '</b>.</p>';
@@ -572,7 +573,7 @@ function toResponse_(r) {
     id: String(r['Response ID']), requestId: String(r['Request ID'] || ''), at: iso_(r.Timestamp),
     studentId: String(r['Student ID']), teacher: norm_(r['Teacher Email']), subject: String(r.Subject || ''),
     average: Number(r.Average) || 0, ratings: json_(r.Ratings), accommodations: json_(r.Accommodations),
-    goingWell: String(r['Going Well'] || ''), concerns: String(r.Concerns || ''), grade: String(r['Current Grade'] || ''),
+    strengths: String(r.Strengths || ''), weaknesses: String(r.Weaknesses || ''), otherSupports: String(r['Other Supports'] || ''), grade: String(r['Current Grade'] || ''),
     followUp: isYes_(r['Follow Up']), followUpDone: isYes_(r['Follow Up Done']),
   };
 }
@@ -755,8 +756,9 @@ function loadSampleData() {
         appendRow_('Responses', {
           'Response ID': Utilities.getUuid(), 'Request ID': reqId, Timestamp: at, 'Student ID': id, 'Teacher Email': t,
           Subject: subjects[ti], Average: avg, Ratings: JSON.stringify(ratings), Accommodations: JSON.stringify(acc),
-          'Going Well': avg >= 3.5 ? 'Participating more and turning work in on time.' : '',
-          Concerns: avg < 2.6 ? 'Missing several assignments; has trouble getting started.' : '',
+          Strengths: ['Strong in class discussion; asks good questions.', 'Works well with a partner and helps others.', 'Creative problem solver, especially hands-on.', 'Keeps trying when work is hard.'][ti],
+          Weaknesses: avg < 3.6 ? ['Has trouble getting started on written work.', 'Missing assignments; loses track of due dates.', 'Loses focus during longer independent tasks.', 'Rushes and skips directions.'][(ti + round) % 4] : '',
+          'Other Supports': round % 3 === 0 && ti === 1 ? 'Sentence starters and a graphic organizer for writing.' : '',
           'Current Grade': ['A-', 'B+', 'B', 'C+', 'C'][Math.max(0, Math.min(4, 5 - Math.round(avg)))],
           'Follow Up': avg < 2.3 ? 'Yes' : 'No', 'Follow Up Done': round > 2 && avg < 2.3 ? 'Yes' : '',
         });

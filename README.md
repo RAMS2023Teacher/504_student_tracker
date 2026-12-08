@@ -1,9 +1,9 @@
 # 504 Check-ins
 
-A simple replacement for the shared Google Doc used to collect teacher feedback on students with 504 plans.
+A simple replacement for the shared Google Doc that special ed teachers use to collect information from gen ed teachers about students with 504 plans: the **strengths** and **weaknesses** teachers are seeing, and which **accommodations** they are using.
 
-- **Paras / case managers** tick students and click *Request check-ins*. Each teacher gets **one email** with a link.
-- **Teachers** answer a two-minute form (1–5 ratings, how each accommodation is working, comments, "please follow up with me"). They can also reply to the email, or share an update without being asked.
+- **Special ed teachers / case managers / paras** tick students and click *Request check-ins*. Each teacher gets **one email** with a link.
+- **Gen ed teachers** answer a two-minute form: 1–5 ratings, strengths, weaknesses, how often they use each accommodation and whether it helps, any other supports they use, and "please follow up with me". They can also reply to the email, or share an update without being asked.
 - **Automatic**: reminders for unanswered requests, optional recurring check-ins per student (weekly, every 2 weeks, monthly…), and an email to the student's team when a teacher flags a concern.
 - **Private by email**: only people you add by school email can open it. Teachers see only their own check-ins; team members see only their assigned students; admins see everything.
 - **Data over time**: per-student trend charts, a printable progress report for 504 meetings, school-wide analysis, and CSV download.
@@ -12,9 +12,9 @@ Everything runs inside your school Google account (one Google Sheet + Apps Scrip
 
 ![Students](docs/students.png)
 
-| Teacher form | Analysis |
-|---|---|
-| ![Teacher form](docs/teacher-form.png) | ![Analysis](docs/analysis.png) |
+| Teacher form | Student page | Analysis |
+|---|---|---|
+| ![Teacher form](docs/teacher-form.png) | ![Student page](docs/student.png) | ![Analysis](docs/analysis.png) |
 
 ## Install (about 10 minutes, once)
 
@@ -37,7 +37,7 @@ To update later, paste the new files over the old ones and choose **Deploy → M
 | Who | What they do |
 |---|---|
 | Admin | *Staff & settings*: add people by email, set reminder timing, pause automation over vacations. |
-| Para / case manager | *Students*: add students (accommodations, teachers' emails, team emails), request check-ins, read results, mark follow-ups done. |
+| Special ed teacher / case manager / para | *Students*: add students (accommodations, teachers' emails, team emails), request check-ins, read results, mark follow-ups done. |
 | Teacher | Click the email link → fill in the form. *My check-ins* lists anything waiting and their students' accommodations. |
 
 Adding a student and typing teacher or team emails automatically gives those people access — there is no separate invitation step. To remove someone, untick **Can sign in** under *Staff & settings*.

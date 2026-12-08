@@ -67,14 +67,16 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
   await page.click('.q >> nth=0 >> text="2"');
   await page.click('.q >> nth=1 >> text="1"');
   await page.click('.q >> nth=2 >> text="N/A"');
+  await page.fill('textarea[name=strengths]', 'Great in discussions');
+  await page.fill('textarea[name=otherSupports]', 'Graphic organizer');
   await page.click('.q >> nth=4 >> text="Sometimes"');
   await page.click('.q >> nth=4 >> text="Somewhat"');
-  await page.fill('textarea[name=concerns]', '=cmd() not turning in work');
+  await page.fill('textarea[name=weaknesses]', '=cmd() not turning in work');
   await page.check('input[name=followUp]');
   await page.click('button:has-text("Submit check-in")');
   await page.waitForSelector('text=Thank you!');
   ok(await page.locator('text=You are all caught up').count() === 1, 'teacher to-do list is empty after submitting');
-  const last = await page.evaluate(() => { const r = readTable_('Responses').pop(); return { avg: r.Average, c: r.Concerns, acc: r.Accommodations, fu: r['Follow Up'] }; });
+  const last = await page.evaluate(() => { const r = readTable_('Responses').pop(); return { avg: r.Average, c: r.Weaknesses, acc: r.Accommodations, fu: r['Follow Up'] }; });
   ok(last.avg === 1.5 && last.fu === 'Yes' && last.c === '=cmd() not turning in work', 'response stored (avg 1.5, follow-up)');
   ok(/Sometimes/.test(last.acc), 'accommodation feedback stored');
   const note = await page.evaluate(() => MOCK_MAIL[MOCK_MAIL.length - 1]);
@@ -89,6 +91,7 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
   ok(await page.locator('tbody tr').count() === 1, 'para sees only assigned student');
   await page.click('button.link:has-text("Test Kid")');
   ok(await page.locator('text=Follow-up requested.').count() === 1, 'para sees follow-up flag');
+  ok(await page.locator('.card:has-text("Strengths teachers are seeing") >> text=Great in discussions').count() === 1 && await page.locator('text=Graphic organizer').count() >= 1, 'special ed sees strengths and other supports reported');
   await page.click('button:has-text("Mark as done")');
   await page.waitForSelector('text=Follow-up done.');
   ok(true, 'follow-up marked done');
