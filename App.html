@@ -73,6 +73,11 @@
   .scale span { display: block; min-width: 44px; text-align: center; padding: 8px 12px; border: 1px solid #b8c1cc; border-radius: 8px; background: #fff; }
   .scale input:checked + span { background: var(--navy); color: #fff; border-color: var(--navy); font-weight: bold; }
   .scale input:focus-visible + span { outline: 3px solid #9cc2f0; }
+  .picks { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+  .pick { border: 1px solid #b8c1cc; border-radius: 16px; padding: 4px 11px; font-size: 14px; background: #fff; color: var(--ink); cursor: pointer; }
+  .pick:hover { background: var(--soft); }
+  .pick.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+  .accrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--line); }
   .q { padding: 12px 0; border-bottom: 1px solid var(--line); }
   .q:last-child { border-bottom: 0; }
   .q .name { font-weight: bold; margin-bottom: 6px; }
@@ -223,6 +228,35 @@ function meetText(st) {
   if (!d) return '';
   var when = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   return n < 0 ? when + ' (past)' : n === 0 ? when + ' (today)' : when + ' (in ' + n + ' day' + (n === 1 ? '' : 's') + ')';
+}
+/** Add or remove a ready-made phrase in a text box (phrases are joined with "; "). */
+function togglePhrase(box, phrase) {
+  var parts = box.value.split(/;\s*/).map(function (x) { return x.trim(); }).filter(String);
+  var i = parts.indexOf(phrase);
+  if (i >= 0) parts.splice(i, 1); else parts.push(phrase);
+  box.value = parts.join('; ');
+}
+/** Tap-to-add phrase buttons tied to a text box. */
+function phraseChips(box, phrases) {
+  if (!phrases.length) return null;
+  var chips = phrases.map(function (p) {
+    return h('button', { type: 'button', class: 'pick', onclick: function () { togglePhrase(box, p); sync(); } }, p);
+  });
+  var sync = function () {
+    var parts = box.value.split(/;\s*/).map(function (x) { return x.trim(); });
+    chips.forEach(function (c, i) { c.className = parts.indexOf(phrases[i]) >= 0 ? 'pick on' : 'pick'; });
+  };
+  box.addEventListener('input', sync);
+  return h('div', { class: 'picks' }, chips);
+}
+/** Drop-down of the accommodation bank, grouped by category. */
+function poolSelect(onPick, label) {
+  var groups = {}, order = [];
+  D.lists.accommodations.forEach(function (a) { if (!groups[a.category]) { groups[a.category] = []; order.push(a.category); } groups[a.category].push(a.text); });
+  var sel = h('select', { 'aria-label': label, style: 'max-width:100%', onchange: function () { if (sel.value) onPick(sel.value); sel.selectedIndex = 0; } },
+    h('option', { value: '' }, label),
+    order.map(function (c) { return h('optgroup', { label: c }, groups[c].map(function (t) { return h('option', { value: t }, t); })); }));
+  return sel;
 }
 function flash(text, err) { V.flash = { text: text, err: !!err }; }
 
@@ -464,7 +498,28 @@ function viewForm() {
       return h('label', { title: labels ? labels[i] : null }, h('input', { type: 'radio', name: name, value: o }), h('span', null, o));
     }));
   };
+  var boxes = {
+    strengths: h('textarea', { name: 'strengths', maxlength: 4000, placeholder: 'What is this student doing well in your class?' }),
+    weaknesses: h('textarea', { name: 'weaknesses', maxlength: 4000, placeholder: 'Where is this student struggling in your class?' }),
+    other: h('textarea', { name: 'otherSupports', maxlength: 4000, placeholder: 'Anything not listed above that you do for this student' }),
+  };
+  var mineBefore = D.responses.filter(function (r) { return r.studentId === st.id && r.teacher === D.me.email; }).sort(byTime).pop();
+  var setRadio = function (name, value) {
+    Array.prototype.forEach.call(form.querySelectorAll('input[name="' + name + '"]'), function (el) { el.checked = el.value === String(value); });
+  };
+  var fillAll = function (prefix, value) { st.accommodations.forEach(function (a, i) { setRadio(prefix + i, value); }); };
+  var copyLast = function () {
+    D.areas.forEach(function (a, i) { if (mineBefore.ratings[a]) setRadio('area' + i, mineBefore.ratings[a]); });
+    st.accommodations.forEach(function (a, i) {
+      var v = mineBefore.accommodations[a];
+      if (v) { setRadio('used' + i, v.used); setRadio('help' + i, v.helping); }
+    });
+    boxes.other.value = mineBefore.otherSupports;
+  };
   var form = h('form', null,
+    mineBefore ? h('div', { class: 'msg', style: 'background:var(--soft);border-color:var(--line)' }, 'You last checked in on ' + day(mineBefore.at) + '. ',
+      h('button', { type: 'button', class: 'btn plain small', onclick: copyLast }, 'Start from my last answers'),
+      h('span', { class: 'hint' }, ' — then change only what is different.')) : null,
     h('div', { class: 'card' },
       h('h3', null, '1. How is ' + st.name.split(' ')[0] + ' doing in your class?'),
       h('div', { class: 'key' }, [1, 2, 3, 4, 5].map(function (n) { return h('span', null, h('b', null, n), ' = ' + SCALE[n]); }), h('span', null, h('b', null, 'N/A'), ' = not observed')),
@@ -473,18 +528,23 @@ function viewForm() {
       })),
     h('div', { class: 'card' },
       h('h3', null, '2. Strengths and weaknesses you are seeing'),
-      h('label', { class: 'f' }, h('span', null, 'Strengths'), h('textarea', { name: 'strengths', maxlength: 4000, placeholder: 'What is this student doing well in your class?' })),
-      h('label', { class: 'f', style: 'margin-bottom:0' }, h('span', null, 'Weaknesses'), h('textarea', { name: 'weaknesses', maxlength: 4000, placeholder: 'Where is this student struggling in your class?' }))),
+      h('p', { class: 'hint', style: 'margin-top:-4px' }, 'Tap any that apply, type your own, or both.'),
+      h('div', { class: 'f' }, h('span', { style: 'display:block;font-weight:bold' }, 'Strengths'), phraseChips(boxes.strengths, D.lists.strengths), boxes.strengths),
+      h('div', { class: 'f', style: 'margin-bottom:0' }, h('span', { style: 'display:block;font-weight:bold' }, 'Weaknesses'), phraseChips(boxes.weaknesses, D.lists.weaknesses), boxes.weaknesses)),
     h('div', { class: 'card' },
       h('h3', null, '3. Accommodations you are using'),
-      st.accommodations.length ? h('p', { class: 'hint' }, 'For each one: how often do you use it in your class, and does it seem to help?') : null,
+      st.accommodations.length ? [h('p', { class: 'hint' }, 'For each one: how often do you use it in your class, and does it seem to help?'),
+        st.accommodations.length > 1 ? h('div', { class: 'picks' }, h('span', { class: 'hint', style: 'align-self:center' }, 'Quick fill:'),
+          h('button', { type: 'button', class: 'pick', onclick: function () { fillAll('used', 'Regularly'); } }, 'I use all of these regularly'),
+          h('button', { type: 'button', class: 'pick', onclick: function () { fillAll('help', 'Yes'); } }, 'All are helping')) : null] : null,
       st.accommodations.map(function (a, i) {
         return h('div', { class: 'q' }, h('div', { class: 'name' }, a),
           h('div', { class: 'hint' }, 'I use this'), radios('used' + i, USED),
           h('div', { class: 'hint', style: 'margin-top:8px' }, 'Is it helping?'), radios('help' + i, HELPING));
       }),
-      h('label', { class: 'f', style: 'margin:12px 0 0' }, h('span', null, 'Other accommodations or supports you are using'),
-        h('textarea', { name: 'otherSupports', maxlength: 4000, placeholder: 'Anything not listed above that you do for this student' }))),
+      h('div', { class: 'f', style: 'margin:12px 0 0' }, h('span', { style: 'display:block;font-weight:bold;margin-bottom:4px' }, 'Other accommodations or supports you are using'),
+        D.lists.accommodations.length ? h('div', { style: 'margin-bottom:6px' }, poolSelect(function (t) { togglePhrase(boxes.other, t); }, 'Add one from the district list…')) : null,
+        boxes.other)),
     h('div', { class: 'card' },
       h('h3', null, '4. Anything else'),
       h('label', { class: 'f' }, h('span', null, 'Current grade ', h('small', null, '(optional)')), h('input', { type: 'text', name: 'grade', style: 'width:140px', maxlength: 40 })),
@@ -601,7 +661,7 @@ function studentDialog(st) {
   var f = {
     name: h('input', { type: 'text', value: st ? st.name : '' }),
     grade: h('input', { type: 'text', value: st ? st.grade : '', style: 'width:100px' }),
-    acc: h('textarea', { placeholder: 'One per line, for example:\nExtended time (1.5x) on tests\nPreferential seating' }),
+    custom: h('input', { type: 'text', placeholder: 'Or type your own', style: 'flex:1;min-width:160px' }),
     teachers: h('textarea', { placeholder: 'teacher1@school.org, teacher2@school.org' }),
     team: h('textarea', { placeholder: 'Paras, counselors or case managers who may see this student\'s check-ins' }),
     days: h('select', null, [[0, 'Off — only when I ask'], [7, 'Every week'], [14, 'Every 2 weeks'], [30, 'Every month'], [45, 'Every 6 weeks'], [90, 'Every quarter']]
@@ -610,12 +670,27 @@ function studentDialog(st) {
     notes: h('textarea'),
     active: h('input', { type: 'checkbox', checked: st ? st.active : true }),
   };
-  if (st) { f.acc.value = st.accommodations.join('\n'); f.teachers.value = st.teachers.join(', '); f.team.value = st.team.join(', '); f.notes.value = st.notes; }
+  var chosen = st ? st.accommodations.slice() : [];
+  var chosenEl = h('div', { style: 'margin-bottom:8px' });
+  var drawChosen = function () {
+    chosenEl.textContent = '';
+    if (!chosen.length) add(chosenEl, h('p', { class: 'muted', style: 'margin:0' }, 'None chosen yet.'));
+    chosen.forEach(function (a, i) {
+      add(chosenEl, h('div', { class: 'accrow' }, h('span', null, a),
+        h('button', { type: 'button', class: 'btn plain small', 'aria-label': 'Remove ' + a, onclick: function () { chosen.splice(i, 1); drawChosen(); } }, 'Remove')));
+    });
+  };
+  var addAcc = function (t) { t = String(t).trim(); if (t && chosen.indexOf(t) < 0) chosen.push(t); drawChosen(); };
+  drawChosen();
+  if (st) { f.teachers.value = st.teachers.join(', '); f.team.value = st.team.join(', '); f.notes.value = st.notes; }
   if (st && st.checkInDays && [7, 14, 30, 45, 90].indexOf(st.checkInDays) < 0) f.days.appendChild(h('option', { value: st.checkInDays, selected: true }, 'Every ' + st.checkInDays + ' days'));
   var body = h('div', null,
     h('label', { class: 'f' }, h('span', null, 'Student name'), f.name),
     h('label', { class: 'f' }, h('span', null, 'Grade'), f.grade),
-    h('label', { class: 'f' }, h('span', null, 'Accommodations ', h('small', null, '(one per line)')), f.acc),
+    h('div', { class: 'f' }, h('span', { style: 'display:block;font-weight:bold;margin-bottom:4px' }, 'Accommodations'), chosenEl,
+      poolSelect(addAcc, 'Add from the district list…'),
+      h('div', { style: 'display:flex;gap:6px;margin-top:6px;flex-wrap:wrap' }, f.custom,
+        h('button', { type: 'button', class: 'btn plain', onclick: function () { addAcc(f.custom.value); f.custom.value = ''; } }, 'Add'))),
     h('label', { class: 'f' }, h('span', null, 'Teachers’ emails ', h('small', null, '— they receive check-in requests')), f.teachers),
     h('label', { class: 'f' }, h('span', null, 'Team emails ', h('small', null, '— they can see all check-ins for this student')), f.team),
     h('label', { class: 'f' }, h('span', null, 'Next meeting date'), f.meeting,
@@ -625,7 +700,7 @@ function studentDialog(st) {
     h('label', null, f.active, ' Active'));
   var dlg = dialog(st ? 'Edit student' : 'Add student', body, h('button', { class: 'btn', onclick: function (ev) {
     busy(ev.target, call('api_saveStudent', {
-      id: st ? st.id : null, name: f.name.value, grade: f.grade.value, accommodations: f.acc.value.split('\n'),
+      id: st ? st.id : null, name: f.name.value, grade: f.grade.value, accommodations: chosen.concat(f.custom.value.trim() && chosen.indexOf(f.custom.value.trim()) < 0 ? [f.custom.value.trim()] : []),
       teachers: f.teachers.value, team: f.team.value, checkInDays: Number(f.days.value), meeting: f.meeting.value, notes: f.notes.value, active: f.active.checked,
     }), function (res) { return 'Saved.' + (res.added && res.added.length ? ' New people who can now sign in: ' + res.added.join(', ') + '. Check these are staff addresses.' : ''); })
       .then(function () { dlg.close(); }, function () {});
@@ -848,6 +923,7 @@ function viewAdmin() {
           return h('tr', null, h('td', null, p.name), h('td', null, p.email), h('td', null, p.role), h('td', null, p.subject), h('td', null, p.active ? 'Active' : h('span', { class: 'muted' }, 'Removed')),
             h('td', { class: 'num' }, h('button', { class: 'btn plain small', onclick: function () { staffDialog(p); } }, 'Edit')));
         }))))),
+    listsCard(),
     h('div', { class: 'card' }, h('h3', null, 'Settings'), form,
       h('div', { class: 'bar-actions', style: 'margin:0' },
         h('button', { class: 'btn', onclick: function (ev) {
@@ -856,6 +932,23 @@ function viewAdmin() {
           busy(ev.target, call('api_saveSettings', out), 'Settings saved.').catch(function () {});
         } }, 'Save settings'),
         D.sheetUrl ? h('a', { href: D.sheetUrl, target: '_blank', rel: 'noopener' }, 'Open the data spreadsheet') : null)));
+}
+function listsCard() {
+  var acc = h('textarea', { style: 'min-height:220px;font-family:monospace;font-size:13px', 'aria-label': 'Accommodation bank' });
+  var str = h('textarea', { style: 'min-height:160px', 'aria-label': 'Strength phrases' });
+  var weak = h('textarea', { style: 'min-height:160px', 'aria-label': 'Weakness phrases' });
+  acc.value = D.lists.accommodations.map(function (a) { return a.category + ' | ' + a.text; }).join('\n');
+  str.value = D.lists.strengths.join('\n');
+  weak.value = D.lists.weaknesses.join('\n');
+  return h('div', { class: 'card' }, h('h3', null, 'Quick lists'),
+    h('p', { class: 'hint' }, 'These make the forms faster. The accommodation bank is what you pick from when setting up a student; the phrases are one-tap answers on the teacher form.'),
+    h('label', { class: 'f' }, h('span', null, 'Accommodation bank ', h('small', null, '(one per line, as “Category | Accommodation”)')), acc),
+    h('div', { class: 'grid2' },
+      h('label', { class: 'f' }, h('span', null, 'Strength phrases ', h('small', null, '(one per line)')), str),
+      h('label', { class: 'f' }, h('span', null, 'Weakness phrases ', h('small', null, '(one per line)')), weak)),
+    h('button', { class: 'btn', onclick: function (ev) {
+      busy(ev.target, call('api_saveLists', { accommodations: acc.value, strengths: str.value, weaknesses: weak.value }), 'Quick lists saved.').catch(function () {});
+    } }, 'Save quick lists'));
 }
 function staffDialog(p) {
   var f = {

@@ -23,7 +23,41 @@ const SHEETS = {
   Responses: ['Response ID', 'Request ID', 'Timestamp', 'Student ID', 'Teacher Email', 'Subject',
     'Average', 'Ratings', 'Accommodations', 'Strengths', 'Weaknesses', 'Other Supports', 'Current Grade',
     'Follow Up', 'Follow Up Done'],
+  // Pick-lists: Type is Accommodation, Strength or Weakness. Category is only used for accommodations.
+  'Quick Lists': ['Type', 'Category', 'Text'],
 };
+
+// Starting pick-lists. Accommodations are drawn from the Holliston DCAP (2026) secondary-level lists;
+// the Assessment group and the strength / weakness phrases are common starting points. Edit them in Staff & settings.
+const DEFAULT_ACCOMMODATIONS = {
+  'Environment & seating': ['Preferential seating', 'Flexible seating options', 'Quiet or low-distraction workspace for independent work',
+    'Noise-reducing headphones during independent work', 'Movement or stretch breaks', 'Advance notice of schedule changes',
+    'Flexible lighting when feasible', 'Access to a calm-down or regulation space'],
+  'Instruction': ['Directions given verbally and visually', 'Directions clarified or simplified', 'Preview and review of key vocabulary and concepts',
+    'Modeling and demonstration of processes', 'Exemplars (examples and non-examples)', 'Sentence starters',
+    'Assignments chunked into manageable parts', 'Long-term assignments broken into smaller steps', 'Extra processing time / adjusted pacing',
+    'Frequent checks for understanding', 'Cues and prompts to stay on task', 'Graphic organizers', 'Guided notes or copy of class notes',
+    'Checklists, study guides, and rubrics', 'Mnemonic aids', 'Small-group instruction or re-teaching', 'Reduced task length (same objectives)',
+    'Extra set of textbooks or resources'],
+  'Assistive technology': ['Word processing for written work', 'Calculator', 'Audiobooks / text read aloud', 'Speech-to-text',
+    'Spell check and grammar check', 'Word prediction software', 'Translation tools or multilingual glossary'],
+  'Assessment': ['Extended time on assessments', 'Extended time on projects and writing assignments', 'Tests in a small group or separate setting',
+    'Test directions read aloud or clarified', 'Tests broken into shorter sections'],
+  'Organization & executive skills': ['Step-by-step written or visual instructions', 'Assignment checklists', 'Daily review of assignments / agenda check',
+    'Color-coded materials or folders', 'Google Classroom used to organize assignments', 'Homework calendar (RAMS)',
+    'Help organizing materials and workspace', 'Task-initiation support (highlight the starting point)', 'Timers or visual cues to manage time',
+    'Scheduled check-ins during work periods', 'Self-monitoring and goal-setting support'],
+  'Social-emotional & behavior': ['Scheduled regulation breaks', 'Counselor check-ins', 'Mentor or trusted-adult check-ins',
+    'Individual behavior support plan', 'Frequent, private feedback on goals', 'Positive reinforcement system', 'Peer connection or lunch group'],
+};
+const DEFAULT_STRENGTHS = ['Participates in class discussions', 'Asks for help when needed', 'Works well with peers', 'Completes classwork on time',
+  'Turns in homework consistently', 'Follows directions', 'Stays focused during independent work', 'Shows effort and perseverance',
+  'Organized with materials', 'Advocates for self', 'Positive attitude', 'Strong verbal skills', 'Strong written work', 'Kind and respectful',
+  'Creative thinker', 'Uses accommodations independently'];
+const DEFAULT_WEAKNESSES = ['Trouble getting started on tasks', 'Missing or late assignments', 'Difficulty staying focused', 'Needs frequent reminders',
+  'Rushes through work', 'Difficulty with multi-step directions', 'Disorganized with materials', 'Reluctant to ask for help',
+  'Reluctant to participate', 'Difficulty working with peers', 'Easily frustrated', 'Struggles with written work', 'Struggles with reading tasks',
+  'Struggles on tests and quizzes', 'Frequently absent or late', 'Off-task on Chromebook', 'Does not use accommodations offered'];
 
 const DEFAULT_SETTINGS = {
   'School Name': 'Our School',
@@ -96,6 +130,14 @@ function setupCore_() {
     if (k === 'Allowed Email Domain') v = me.split('@')[1] || '';
     appendRow_('Settings', { Key: k, Value: v });
   });
+
+  if (!readTable_('Quick Lists').length) {
+    const rows = [];
+    Object.keys(DEFAULT_ACCOMMODATIONS).forEach(function (c) { DEFAULT_ACCOMMODATIONS[c].forEach(function (t) { rows.push(['Accommodation', c, t]); }); });
+    DEFAULT_STRENGTHS.forEach(function (t) { rows.push(['Strength', '', t]); });
+    DEFAULT_WEAKNESSES.forEach(function (t) { rows.push(['Weakness', '', t]); });
+    writeLists_(rows);
+  }
 
   const staff = readTable_('Staff');
   if (me && !staff.some(function (s) { return norm_(s.Email) === me; })) {
@@ -190,6 +232,7 @@ function api_data() {
     students: students,
     requests: requests,
     responses: responses,
+    lists: lists_ready_(),
     staff: staff,
   };
   if (isAdmin) {
@@ -347,6 +390,46 @@ function api_saveStaff(p) {
     if (row) updateRow_('Staff', row._row, obj); else appendRow_('Staff', obj);
     return { ok: true };
   });
+}
+
+/** Admin replaces the pick-lists. p = {accommodations: 'Category | text' per line, strengths: one per line, weaknesses: one per line} */
+function api_saveLists(p) {
+  const me = me_();
+  if (me.role !== 'Admin') throw new Error('Admins only.');
+  p = p || {};
+  return withLock_(function () {
+    const rows = [];
+    lines_(String(p.accommodations || '').split(/\r?\n/)).forEach(function (line) {
+      const i = line.indexOf('|');
+      const cat = i >= 0 ? line.slice(0, i).trim() : 'Other';
+      const text = (i >= 0 ? line.slice(i + 1) : line).trim();
+      if (text) rows.push(['Accommodation', cat || 'Other', text]);
+    });
+    lines_(String(p.strengths || '').split(/\r?\n/)).forEach(function (t) { rows.push(['Strength', '', t]); });
+    lines_(String(p.weaknesses || '').split(/\r?\n/)).forEach(function (t) { rows.push(['Weakness', '', t]); });
+    writeLists_(rows);
+    return { ok: true };
+  });
+}
+
+function writeLists_(rows) {
+  const sh = sheet_('Quick Lists');
+  const last = sh.getLastRow();
+  if (last > 1) sh.deleteRows(2, last - 1);
+  if (rows.length) sh.getRange(2, 1, rows.length, 3).setValues(rows.map(function (r) { return r.map(safeCell_); }));
+}
+
+function lists_ready_() {
+  const out = { accommodations: [], strengths: [], weaknesses: [] };
+  readTable_('Quick Lists').forEach(function (r) {
+    const text = String(r.Text || '').trim();
+    const type = norm_(r.Type);
+    if (!text) return;
+    if (type === 'accommodation') out.accommodations.push({ category: String(r.Category || 'Other'), text: text });
+    else if (type === 'strength') out.strengths.push(text);
+    else if (type === 'weakness') out.weaknesses.push(text);
+  });
+  return out;
 }
 
 function api_saveSettings(p) {

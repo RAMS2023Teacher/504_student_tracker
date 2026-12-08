@@ -12,6 +12,7 @@
     getLastRow: function () { return this.rows.length; },
     appendRow: function (r) { this.rows.push(r.map(clean)); },
     deleteRow: function (n) { this.rows.splice(n - 1, 1); },
+    deleteRows: function (n, count) { this.rows.splice(n - 1, count); },
     setFrozenRows: function () {},
     getDataRange: function () { return this.getRange(1, 1, Math.max(1, this.rows.length), Math.max(1, this.getLastColumn())); },
     getRange: function (r, c, nr, nc) {

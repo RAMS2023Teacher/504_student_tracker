@@ -27,9 +27,14 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
   // add a student, auto-adding staff
   await page.click('text=+ Add student');
   await page.fill('dialog input[type=text] >> nth=0', 'Test Kid');
-  await page.fill('dialog textarea >> nth=0', 'Extended time\n=HYPERLINK("x")');
-  await page.fill('dialog textarea >> nth=1', 't1@school.example, t2@school.example');
-  await page.fill('dialog textarea >> nth=2', 'para@school.example');
+  ok(await page.locator('dialog select >> nth=0 >> optgroup').count() === 6, 'accommodation bank offers 6 DCAP categories');
+  await page.selectOption('dialog select >> nth=0', 'Extended time on assessments');
+  await page.selectOption('dialog select >> nth=0', 'Preferential seating');
+  await page.fill('dialog input[placeholder="Or type your own"]', '=HYPERLINK("x")');
+  await page.click('dialog button:text-is("Add")');
+  await page.click('dialog button[aria-label="Remove Preferential seating"]');
+  await page.fill('dialog textarea >> nth=0', 't1@school.example, t2@school.example');
+  await page.fill('dialog textarea >> nth=1', 'para@school.example');
   await page.click('dialog button:has-text("Save")');
   await page.waitForSelector('text=New people who can now sign in: t1@school.example, t2@school.example, para@school.example');
   ok(await page.locator('tbody tr').count() === 5, 'new student appears');
@@ -82,7 +87,13 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
   await page.click('.q >> nth=1 >> text="1"');
   await page.click('.q >> nth=2 >> text="N/A"');
   await page.fill('textarea[name=strengths]', 'Great in discussions');
-  await page.fill('textarea[name=otherSupports]', 'Graphic organizer');
+  await page.click('button.pick:text-is("Works well with peers")');
+  await page.click('button.pick:text-is("Rushes through work")');
+  await page.click('button.pick:text-is("Rushes through work")');
+  await page.click('button.pick:text-is("Missing or late assignments")');
+  await page.click('button.pick:text-is("I use all of these regularly")');
+  await page.click('button.pick:text-is("All are helping")');
+  await page.selectOption('select[aria-label="Add one from the district list…"]', 'Graphic organizers');
   await page.click('.q >> nth=4 >> text="Sometimes"');
   await page.click('.q >> nth=4 >> text="Somewhat"');
   await page.fill('textarea[name=weaknesses]', '=cmd() not turning in work');
@@ -90,9 +101,11 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
   await page.click('button:has-text("Submit check-in")');
   await page.waitForSelector('text=Thank you!');
   ok(await page.locator('text=You are all caught up').count() === 1, 'teacher to-do list is empty after submitting');
-  const last = await page.evaluate(() => { const r = readTable_('Responses').pop(); return { avg: r.Average, c: r.Weaknesses, acc: r.Accommodations, fu: r['Follow Up'] }; });
+  const last = await page.evaluate(() => { const r = readTable_('Responses').pop(); return { avg: r.Average, c: r.Weaknesses, s: r.Strengths, o: r['Other Supports'], acc: r.Accommodations, fu: r['Follow Up'] }; });
   ok(last.avg === 1.5 && last.fu === 'Yes' && last.c === '=cmd() not turning in work', 'response stored (avg 1.5, follow-up)');
-  ok(/Sometimes/.test(last.acc), 'accommodation feedback stored');
+  const accSaved = JSON.parse(last.acc);
+  ok(accSaved['Extended time on assessments'].used === 'Sometimes' && accSaved['=HYPERLINK("x")'].used === 'Regularly' && accSaved['=HYPERLINK("x")'].helping === 'Yes' && !accSaved['Preferential seating'], 'quick fill + manual override stored for the chosen accommodations');
+  ok(last.s === 'Great in discussions; Works well with peers' && last.o === 'Graphic organizers', 'tapped phrases and district-list pick stored: ' + last.s + ' / ' + last.o);
   const note = await page.evaluate(() => MOCK_MAIL[MOCK_MAIL.length - 1]);
   ok(/Follow-up needed/.test(note.subject) && note.to.includes('para@school.example') && note.to.includes('coordinator@school.example') && !note.htmlBody.includes('turning in'), 'team notified without comment text');
   const again = await page.evaluate(() => { try { api_submitResponse({ requestId: readTable_('Requests').filter(r => r['Teacher Email'] === 't1@school.example')[0]['Request ID'], ratings: { Engagement: 3 } }); return 'saved'; } catch (e) { return e.message; } });
@@ -105,7 +118,7 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
   ok(await page.locator('tbody tr').count() === 1, 'para sees only assigned student');
   await page.click('button.link:has-text("Test Kid")');
   ok(await page.locator('text=Follow-up requested.').count() === 1, 'para sees follow-up flag');
-  ok(await page.locator('.card:has-text("Strengths teachers are seeing") >> text=Great in discussions').count() === 1 && await page.locator('text=Graphic organizer').count() >= 1, 'special ed sees strengths and other supports reported');
+  ok(await page.locator('.card:has-text("Strengths teachers are seeing") >> text=Great in discussions').count() === 1 && await page.locator('text=Graphic organizers').count() >= 1, 'special ed sees strengths and other supports reported');
   await page.click('button:has-text("Mark as done")');
   await page.waitForSelector('text=Follow-up done.');
   ok(true, 'follow-up marked done');
@@ -113,13 +126,22 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
   // only admins can give new people access
   const lock = await page.evaluate(() => {
     const id = readTable_('Students').pop()['Student ID'];
-    const base = { id, name: 'Test Kid', accommodations: ['Extended time'], team: 'para@school.example' };
+    const base = { id, name: 'Test Kid', accommodations: ['Extended time on assessments'], team: 'para@school.example' };
     let fresh; try { api_saveStudent(Object.assign({ teachers: 't1@school.example, newbie@school.example' }, base)); fresh = 'saved'; } catch (e) { fresh = e.message; }
     let known; try { api_saveStudent(Object.assign({ teachers: 't1@school.example, t2@school.example' }, base)); known = 'saved'; } catch (e) { known = e.message; }
     return { fresh, known, staff: readTable_('Staff').some(s => s.Email === 'newbie@school.example') };
   });
   ok(/Not on the staff list yet: newbie@school.example/.test(lock.fresh) && !lock.staff, 'a case manager cannot give a new person access');
   ok(lock.known === 'saved', 'a case manager can still assign people an admin already added');
+
+  // teacher can start from their last answers
+  await as('t1@school.example', 'mine');
+  await page.click('button:has-text("Share an update")');
+  await page.click('button:has-text("Start from my last answers")');
+  const copied = await page.evaluate(() => ({ a0: document.querySelector('input[name=area0]:checked').value, u0: document.querySelector('input[name=used0]:checked').value, o: document.querySelector('textarea[name=otherSupports]').value }));
+  ok(copied.a0 === '2' && copied.u0 === 'Sometimes' && copied.o === 'Graphic organizers', 'last answers are copied into the form');
+  const listsDenied = await page.evaluate(() => { try { api_saveLists({ strengths: 'x' }); return 'saved'; } catch (e) { return e.message; } });
+  ok(listsDenied === 'Admins only.', 'only admins can change the quick lists');
 
   // stranger
   await as('nobody@school.example', 'mine');
@@ -175,6 +197,11 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
   await page.click('nav button:has-text("Analysis")');
   await shot('5-analysis');
   await page.click('nav button:has-text("Staff & settings")');
+  await page.fill('textarea[aria-label="Strength phrases"]', 'Shows up ready\nHelps others');
+  await page.click('button:has-text("Save quick lists")');
+  await page.waitForSelector('text=Quick lists saved.');
+  const lists = await page.evaluate(() => api_data().lists);
+  ok(lists.strengths.join() === 'Shows up ready,Helps others' && lists.accommodations.length > 50 && lists.weaknesses.length === 17, 'admin can edit the quick lists');
   await shot('6-admin');
   await page.setViewportSize({ width: 390, height: 800 });
   await page.click('nav button:has-text("Students")');

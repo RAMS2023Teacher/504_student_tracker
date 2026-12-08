@@ -4,6 +4,8 @@ A simple replacement for the shared Google Doc that special ed teachers use to c
 
 - **Special ed teachers / case managers / paras** tick students and click *Request check-ins*. Each teacher gets **one email** with a link.
 - **Gen ed teachers** answer a two-minute form: 1–5 ratings, strengths, weaknesses, how often they use each accommodation and whether it helps, any other supports they use, and "please follow up with me". They can also reply to the email, or share an update without being asked.
+- **Fast to fill in**: teachers tap ready-made strength and weakness phrases, use *I use all of these regularly* to fill the accommodations in one tap, or *Start from my last answers* and change only what is different.
+- **Accommodation bank**: when setting up a student you pick accommodations from a drop-down grouped by category (seeded from the Holliston DCAP secondary-level lists), or type your own. Admins edit the bank and the phrases under *Staff & settings → Quick lists*.
 - **Meeting dates**: set each student's next meeting date. Teachers are emailed for their input automatically 10 days before (changeable in Settings), once per meeting, with the reply due the day before.
 - **Automatic**: reminders for unanswered requests, optional recurring check-ins per student (weekly, every 2 weeks, monthly…), and an email to the student's team when a teacher flags a concern.
 - **Private by email**: only people you add by school email can open it. Teachers see only their own check-ins; team members see only their assigned students; admins see everything.
