@@ -1,0 +1,141 @@
+// End-to-end check of the demo build. Usage: node dev/build-demo.js && node dev/test.js [screenshot-dir]
+const { chromium } = require('playwright');
+const path = require('path');
+const shots = process.argv[2];
+const url = 'file://' + path.join(__dirname, 'demo.html');
+let failed = 0;
+const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!cond) failed++; };
+
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('dialog', d => { errors.push('alert: ' + d.message()); d.accept(); });
+  const shot = async name => { if (shots) await page.screenshot({ path: path.join(shots, name + '.png'), fullPage: true }); };
+  const as = async (email, view) => page.evaluate(([e, v]) => { window.MOCK_USER = e; return load().then(() => go(v)); }, [email, view]);
+
+  await page.goto(url);
+  await page.waitForSelector('h2');
+  ok(await page.locator('h2').innerText() === 'My check-ins', 'admin with a pending request lands on My check-ins');
+  await shot('1-my-checkins');
+
+  await page.click('nav button:has-text("Students")');
+  ok(await page.locator('tbody tr').count() === 4, 'students table lists 4 sample students');
+  await shot('2-students');
+
+  // add a student, auto-adding staff
+  await page.click('text=+ Add student');
+  await page.fill('dialog input[type=text] >> nth=0', 'Test Kid');
+  await page.fill('dialog textarea >> nth=0', 'Extended time\n=HYPERLINK("x")');
+  await page.fill('dialog textarea >> nth=1', 't1@school.example, t2@school.example');
+  await page.fill('dialog textarea >> nth=2', 'para@school.example');
+  await page.click('dialog button:has-text("Save")');
+  await page.waitForSelector('text=Saved.');
+  ok(await page.locator('tbody tr').count() === 5, 'new student appears');
+  const staff = await page.evaluate(() => readTable_('Staff').map(s => s.Email + ':' + s.Role));
+  ok(staff.includes('t1@school.example:Teacher') && staff.includes('para@school.example:Case Manager'), 'typed emails were added to Staff');
+
+  // wrong-domain email is refused
+  const bad = await page.evaluate(() => { try { api_saveStudent({ name: 'X', teachers: 'a@gmail.com' }); return 'saved'; } catch (e) { return e.message; } });
+  ok(/not a @school.example/.test(bad), 'outside-domain email refused: ' + bad);
+
+  // request check-in
+  await page.click('button.link:has-text("Test Kid")');
+  await page.click('button:has-text("Request check-in")');
+  await page.fill('dialog textarea', 'Meeting next week');
+  await page.click('dialog button:has-text("Send emails")');
+  await page.waitForSelector('text=Sent 2 requests in 2 emails.');
+  const mail = await page.evaluate(() => MOCK_MAIL.map(m => ({ to: m.to, subject: m.subject, replyTo: m.replyTo, html: m.htmlBody })));
+  ok(mail.length === 2 && mail[0].to === 't1@school.example' && mail[0].replyTo === 'coordinator@school.example', 'teacher emails sent with reply-to');
+  ok(mail[0].subject.includes('Test K.') && !mail[0].html.includes('Test Kid'), 'email uses first name + last initial');
+  ok(/\?r=[0-9a-f-]{36}/.test(mail[0].html), 'email contains request link');
+  const dup = await page.evaluate(() => api_sendRequests({ studentIds: [readTable_('Students').pop()['Student ID']] }));
+  ok(dup.created === 0 && dup.skipped === 2, 'duplicate pending requests are skipped');
+
+  // teacher view
+  await as('t1@school.example', 'mine');
+  const tdata = await page.evaluate(() => api_data());
+  ok(tdata.students.length === 1 && tdata.responses.length === 0 && !tdata.staffList && !tdata.students[0].team, 'teacher sees only their student, no team data');
+  ok((await page.locator('nav button').count()) === 1, 'teacher has only the My check-ins tab');
+  const denied = await page.evaluate(() => { try { api_sendRequests({ studentIds: ['SAMPLE-1'] }); return 'sent'; } catch (e) { return e.message; } });
+  ok(/Choose at least one student you manage/.test(denied), 'teacher cannot send requests');
+  const denied2 = await page.evaluate(() => { try { api_saveSettings({ 'School Name': 'x' }); return 'saved'; } catch (e) { return e.message; } });
+  ok(denied2 === 'Admins only.', 'teacher cannot change settings');
+  await page.click('button:has-text("Respond")');
+  await shot('3-teacher-form');
+  await page.click('.q >> nth=0 >> text="2"');
+  await page.click('.q >> nth=1 >> text="1"');
+  await page.click('.q >> nth=2 >> text="N/A"');
+  await page.click('.q >> nth=4 >> text="Sometimes"');
+  await page.click('.q >> nth=4 >> text="Somewhat"');
+  await page.fill('textarea[name=concerns]', '=cmd() not turning in work');
+  await page.check('input[name=followUp]');
+  await page.click('button:has-text("Submit check-in")');
+  await page.waitForSelector('text=Thank you!');
+  ok(await page.locator('text=You are all caught up').count() === 1, 'teacher to-do list is empty after submitting');
+  const last = await page.evaluate(() => { const r = readTable_('Responses').pop(); return { avg: r.Average, c: r.Concerns, acc: r.Accommodations, fu: r['Follow Up'] }; });
+  ok(last.avg === 1.5 && last.fu === 'Yes' && last.c === '=cmd() not turning in work', 'response stored (avg 1.5, follow-up)');
+  ok(/Sometimes/.test(last.acc), 'accommodation feedback stored');
+  const note = await page.evaluate(() => MOCK_MAIL[MOCK_MAIL.length - 1]);
+  ok(/Follow-up needed/.test(note.subject) && note.to.includes('para@school.example') && note.to.includes('coordinator@school.example') && !note.htmlBody.includes('turning in'), 'team notified without comment text');
+  const again = await page.evaluate(() => { try { api_submitResponse({ requestId: readTable_('Requests').filter(r => r['Teacher Email'] === 't1@school.example')[0]['Request ID'], ratings: { Engagement: 3 } }); return 'saved'; } catch (e) { return e.message; } });
+  ok(/already been responded/.test(again), 'cannot answer the same request twice');
+  const other = await page.evaluate(() => { try { api_submitResponse({ studentId: 'SAMPLE-2', ratings: { Engagement: 3 } }); return 'saved'; } catch (e) { return e.message; } });
+  ok(/not listed as a teacher/.test(other), 'teacher cannot submit for a student they do not teach');
+
+  // para (case manager) sees only their student
+  await as('para@school.example', 'students');
+  ok(await page.locator('tbody tr').count() === 1, 'para sees only assigned student');
+  await page.click('button.link:has-text("Test Kid")');
+  ok(await page.locator('text=Follow-up requested.').count() === 1, 'para sees follow-up flag');
+  await page.click('button:has-text("Mark as done")');
+  await page.waitForSelector('text=Follow-up done.');
+  ok(true, 'follow-up marked done');
+
+  // stranger
+  await as('nobody@school.example', 'mine');
+  ok(await page.locator('text=You do not have access yet').count() === 1, 'unlisted account is refused');
+  const stranger = await page.evaluate(() => { try { api_submitResponse({}); return 'x'; } catch (e) { return e.message; } });
+  ok(/do not have access/.test(stranger), 'unlisted account cannot call the API');
+
+  // reminders + scheduled check-ins
+  const job = await page.evaluate(() => {
+    const before = MOCK_MAIL.length;
+    const reqs = readTable_('Requests').filter(r => r['Teacher Email'] === 't2@school.example');
+    updateRow_('Requests', reqs[0]._row, { Created: new Date(Date.now() - 4 * 86400000) });
+    const st = readTable_('Students').pop();
+    const realFmt = Utilities.formatDate;
+    Utilities.formatDate = (d, tz, f) => f === 'u' ? '2' : realFmt(d, tz, f); // pretend it is Tuesday
+    dailyJob();
+    const afterReminder = MOCK_MAIL.slice(before).map(m => m.subject);
+    updateRow_('Students', st._row, { 'Check-in Every (days)': 7, 'Last Check-in': new Date(Date.now() - 8 * 86400000) });
+    dailyJob();
+    const sched = MOCK_MAIL.slice(before + afterReminder.length).map(m => m.to + '|' + m.subject);
+    return { afterReminder, sched, type: readTable_('Requests').pop().Type };
+  });
+  ok(job.afterReminder.length === 1 && /^Reminder:/.test(job.afterReminder[0]), 'daily job sends one reminder');
+  ok(job.sched.length === 1 && job.sched[0].startsWith('t1@') && job.type === 'Scheduled', 'scheduled check-in goes only to the teacher with nothing pending');
+
+  // admin pages
+  await as('coordinator@school.example', 'students');
+  await page.click('button.link:has-text("Avery Example")');
+  await page.hover('.chart svg', { position: { x: 300, y: 100 } });
+  ok(await page.locator('.tip').isVisible(), 'chart tooltip shows on hover');
+  await shot('4-student');
+  await page.click('nav button:has-text("Analysis")');
+  await shot('5-analysis');
+  await page.click('nav button:has-text("Staff & settings")');
+  await shot('6-admin');
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.click('nav button:has-text("Students")');
+  await shot('7-mobile');
+
+  // deep link
+  const rid = await page.evaluate(() => readTable_('Requests').filter(r => r['Teacher Email'] === 'coordinator@school.example' && r.Status === 'Pending')[0]['Request ID']);
+  ok(!!rid, 'sample pending request exists');
+  ok(errors.length === 0, 'no page errors or alerts' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await browser.close();
+  console.log(failed ? failed + ' FAILED' : 'ALL PASSED');
+  process.exit(failed ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
