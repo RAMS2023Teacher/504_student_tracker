@@ -17,7 +17,7 @@ const SHEETS = {
   Settings: ['Key', 'Value'],
   Staff: ['Email', 'Name', 'Role', 'Subject', 'Active'],
   Students: ['Student ID', 'Name', 'Grade', 'Accommodations', 'Teachers', 'Team',
-    'Check-in Every (days)', 'Last Check-in', 'Active', 'Notes'],
+    'Check-in Every (days)', 'Last Check-in', 'Next Meeting', 'Meeting Requested For', 'Active', 'Notes'],
   Requests: ['Request ID', 'Created', 'Created By', 'Student ID', 'Teacher Email', 'Status',
     'Due', 'Note', 'Type', 'Reminders Sent', 'Last Reminder', 'Responded At'],
   Responses: ['Response ID', 'Request ID', 'Timestamp', 'Student ID', 'Teacher Email', 'Subject',
@@ -30,6 +30,7 @@ const DEFAULT_SETTINGS = {
   'Rating Areas': 'Academic progress, Work completion, Engagement, Self-regulation',
   'Response Due (days)': 5,
   'Reminder After (days)': 3,
+  'Request Info Before Meeting (days)': 10,
   'Max Reminders': 2,
   'Student Name In Emails': 'first-initial', // first-initial | full | initials
   'Notify Requester On Response': 'Yes',
@@ -310,7 +311,7 @@ function api_saveStudent(p) {
       Name: name, Grade: text_(p.grade, 20),
       Accommodations: lines_(p.accommodations).join('\n'),
       Teachers: teachers.join(', '), Team: team.join(', '),
-      'Check-in Every (days)': days || '', Active: p.active === false ? 'No' : 'Yes', Notes: text_(p.notes),
+      'Check-in Every (days)': days || '', 'Next Meeting': /^\d{4}-\d{2}-\d{2}$/.test(String(p.meeting || '')) ? p.meeting : '', Active: p.active === false ? 'No' : 'Yes', Notes: text_(p.notes),
     };
     let id = p.id;
     if (existing) updateRow_('Students', existing._row, obj);
@@ -364,7 +365,7 @@ function sendRequests_(students, opt) {
     if (r.Status === 'Pending') pending[r['Student ID'] + '|' + norm_(r['Teacher Email'])] = true;
   });
   const now = new Date();
-  const due = addDays_(now, Number(setting_('Response Due (days)')) || 5);
+  const due = opt.due || addDays_(now, Number(setting_('Response Due (days)')) || 5);
   const byTeacher = {};
   let created = 0, skipped = 0;
   students.forEach(function (s) {
@@ -428,7 +429,7 @@ function notifyOnResponse_(student, teacher, request, average, followUp) {
   sendMail_(to.join(','), subject, emailShell_('Check-in received', body, url + '?s=' + encodeURIComponent(student.id), 'View student'));
 }
 
-/** Runs every morning: reminders for overdue requests, then scheduled check-ins. */
+/** Runs every morning: reminders, requests ahead of upcoming meetings, then recurring check-ins. */
 function dailyJob() {
   if (isYes_(setting_('Pause Automation'))) return;
   const now = new Date();
@@ -461,7 +462,28 @@ function dailyJob() {
       Object.keys(byTeacher).forEach(function (t) { sendTeacherEmail_(t, byTeacher[t], { reminder: true }); });
     }
 
-    // 2) Scheduled check-ins
+    // 2) Upcoming meetings: ask teachers for information ahead of time (once per meeting date)
+    const lead = Number(setting_('Request Info Before Meeting (days)')) || 0;
+    const today = Utilities.formatDate(now, tz_(), 'yyyy-MM-dd');
+    if (lead > 0 && appUrl_()) {
+      const staff = staffMap_();
+      students.forEach(function (s) {
+        if (!s.active || !s.meeting || s.meetingRequested === s.meeting || !s.teachers.length) return;
+        const daysAway = Math.round((Date.parse(s.meeting) - Date.parse(today)) / 86400000);
+        if (daysAway < 0 || daysAway > lead) return;
+        const owner = s.team[0] || '';
+        const meetingDay = new Date(Date.parse(s.meeting) + 12 * 3600000);
+        sendRequests_([s], {
+          by: owner || 'Scheduled', byName: owner && staff[owner] ? staff[owner].name : '', type: 'Meeting', only: null,
+          note: 'A team meeting for this student is coming up on ' + fmtDate_(meetingDay) + '. Your input will be shared at the meeting.',
+          due: daysAway > 2 ? addDays_(meetingDay, -1) : null,
+        });
+        updateRow_('Students', s._row, { 'Meeting Requested For': s.meeting });
+        s.lastCheckInDate = now; // so a recurring check-in is not also sent today
+      });
+    }
+
+    // 3) Scheduled check-ins
     const dueStudents = students.filter(function (s) {
       return s.active && s.checkInDays > 0 && s.teachers.length &&
         (!s.lastCheckInDate || daysBetween_(s.lastCheckInDate, now) >= s.checkInDays);
@@ -555,6 +577,7 @@ function toStudent_(r) {
     accommodations: lines_(r.Accommodations), teachers: emails_(r.Teachers), team: emails_(r.Team),
     checkInDays: Number(r['Check-in Every (days)']) || 0, lastCheckIn: iso_(r['Last Check-in']),
     lastCheckInDate: r['Last Check-in'] || null,
+    meeting: dateStr_(r['Next Meeting']), meetingRequested: dateStr_(r['Meeting Requested For']),
     active: isYes_(r.Active), notes: String(r.Notes || ''), _row: r._row,
   };
 }
@@ -678,6 +701,12 @@ function lines_(v) {
 function text_(v, max) { return String(v === undefined || v === null ? '' : v).slice(0, max || MAX_TEXT); }
 function json_(v) { try { return JSON.parse(v) || {}; } catch (err) { return {}; } }
 function iso_(v) { return v instanceof Date && !isNaN(v) ? v.toISOString() : ''; }
+/** A sheet cell holding a date (or 'yyyy-MM-dd' text) -> 'yyyy-MM-dd'. */
+function dateStr_(v) {
+  if (v instanceof Date && !isNaN(v)) return Utilities.formatDate(v, tz_(), 'yyyy-MM-dd');
+  const m = String(v || '').match(/^\d{4}-\d{2}-\d{2}/);
+  return m ? m[0] : '';
+}
 function addDays_(d, n) { return new Date(d.getTime() + n * 86400000); }
 function daysBetween_(a, b) { return (new Date(b).getTime() - new Date(a).getTime()) / 86400000; }
 function fmtDate_(d) { return Utilities.formatDate(new Date(d), tz_(), 'EEE, MMM d'); }
@@ -728,6 +757,7 @@ function loadSampleData() {
     const id = 'SAMPLE-' + (ki + 1);
     appendRow_('Students', {
       'Student ID': id, Name: k[0], Grade: k[1], Accommodations: k[2].join('\n'),
+      'Next Meeting': ki < 2 ? Utilities.formatDate(addDays_(now, ki === 0 ? 20 : 45), tz_(), 'yyyy-MM-dd') : '',
       Teachers: teachers.concat(ki === 0 ? [me] : []).join(', '), Team: me, Active: 'Yes', Notes: 'Made-up sample student.',
     });
     for (let round = 6; round >= 0; round--) {

@@ -120,6 +120,27 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
   ok(job.afterReminder.length === 1 && /^Reminder:/.test(job.afterReminder[0]), 'daily job sends one reminder');
   ok(job.sched.length === 1 && job.sched[0].startsWith('t1@') && job.type === 'Scheduled', 'scheduled check-in goes only to the teacher with nothing pending');
 
+  // upcoming meeting -> automatic request, once
+  const meet = await page.evaluate(() => {
+    const st = readTable_('Students').pop();
+    readTable_('Requests').forEach(r => { if (r['Student ID'] === st['Student ID'] && r.Status === 'Pending') updateRow_('Requests', r._row, { Status: 'Cancelled' }); });
+    const iso = n => Utilities.formatDate(new Date(Date.now() + n * 86400000), '', 'yyyy-MM-dd');
+    const realFmt = Utilities.formatDate;
+    Utilities.formatDate = (d, tz, f) => f === 'u' ? '2' : realFmt(d, tz, f);
+    updateRow_('Students', st._row, { 'Check-in Every (days)': '', 'Next Meeting': iso(25) });
+    let n = MOCK_MAIL.length; dailyJob(); const far = MOCK_MAIL.length - n;
+    updateRow_('Students', st._row, { 'Next Meeting': iso(8) });
+    n = MOCK_MAIL.length; dailyJob(); const near = MOCK_MAIL.slice(n);
+    n = MOCK_MAIL.length; dailyJob(); const again = MOCK_MAIL.length - n;
+    const req = readTable_('Requests').pop();
+    return { far, near: near.length, html: near[0].htmlBody, replyTo: near[0].replyTo, again, type: req.Type, by: req['Created By'], visible: (window.MOCK_USER = 'coordinator@school.example', api_data()).students.filter(s => s.name === 'Test Kid')[0].meeting === iso(8) };
+  });
+  ok(meet.far === 0, 'no email when the meeting is further away than the lead time');
+  ok(meet.near === 2 && /team meeting for this student is coming up/.test(meet.html) && meet.type === 'Meeting', 'teachers are emailed automatically before a meeting');
+  ok(meet.by === 'para@school.example' && meet.replyTo === 'para@school.example', 'meeting request comes from the student\'s team lead');
+  ok(meet.again === 0, 'meeting request is sent only once per meeting date');
+  ok(meet.visible, 'meeting date is returned to the app');
+
   // admin pages
   await as('coordinator@school.example', 'students');
   await page.click('button.link:has-text("Avery Example")');

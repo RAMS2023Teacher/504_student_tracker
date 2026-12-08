@@ -54,6 +54,7 @@
     getUuid: function () { return crypto.randomUUID(); },
     formatDate: function (d, tz, f) {
       if (f === 'u') return String(d.getDay() || 7);
+      if (f === 'yyyy-MM-dd') return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
       return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
     },
   };

@@ -216,6 +216,14 @@ function trendText(st) {
   if (st.avg === null) return '';
   return st.trend === 'up' ? '▲ improving' : st.trend === 'down' ? '▼ declining' : '● steady';
 }
+function meetDate(st) { return st.meeting ? new Date(st.meeting + 'T12:00:00') : null; }
+function meetDays(st) { var d = meetDate(st); return d ? Math.ceil((d.getTime() - Date.now()) / DAY - 0.5) : null; }
+function meetText(st) {
+  var d = meetDate(st), n = meetDays(st);
+  if (!d) return '';
+  var when = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return n < 0 ? when + ' (past)' : n === 0 ? when + ' (today)' : when + ' (in ' + n + ' day' + (n === 1 ? '' : 's') + ')';
+}
 function flash(text, err) { V.flash = { text: text, err: !!err }; }
 
 // ------------------------------------------------------------------ charts
@@ -530,6 +538,7 @@ function viewStudents() {
       h('td', { class: 'num' }, fmt(r.x.avg)),
       h('td', null, spark(weekly(r.x.responses, function (q) { return q.average; }))),
       h('td', null, day(r.x.last)),
+      h('td', null, r.st.meeting ? h('span', { class: meetDays(r.st) < 0 ? 'muted' : '' }, meetText(r.st)) : ''),
       h('td', { class: 'num' }, r.x.pending.length || ''),
       h('td', { class: 'num' }, r.x.followUps.length ? h('b', { style: 'color:var(--bad)' }, r.x.followUps.length) : ''));
   }));
@@ -547,6 +556,7 @@ function viewStudents() {
     h('p', { class: 'sub' }, 'Tick students and choose “Request check-ins” to email their teachers. Click a name to see progress over time.'),
     h('div', { class: 'tiles' },
       tile(rows.length, 'Active students'), tile(count('bad'), 'Need attention'),
+      tile(rows.filter(function (r) { var n = meetDays(r.st); return n !== null && n >= 0 && n <= 30; }).length, 'Meetings in the next 30 days'),
       tile(rows.reduce(function (a, r) { return a + r.x.pending.length; }, 0), 'Check-ins waiting on teachers'),
       tile(rows.reduce(function (a, r) { return a + r.x.followUps.length; }, 0), 'Open follow-ups')),
     h('div', { class: 'card' },
@@ -554,7 +564,7 @@ function viewStudents() {
         D.canAddStudents ? h('button', { class: 'btn plain', onclick: function () { studentDialog(null); } }, '+ Add student') : null),
       rows.length ? h('div', { class: 'tablewrap' }, h('table', null,
         h('thead', null, h('tr', null, h('th', null, all), h('th', null, 'Student'), h('th', null, 'Grade'), h('th', null, 'Status'),
-          h('th', { class: 'num' }, 'Latest avg'), h('th', null, 'Trend'), h('th', null, 'Last check-in'), h('th', { class: 'num' }, 'Waiting'), h('th', { class: 'num' }, 'Follow-ups'))),
+          h('th', { class: 'num' }, 'Latest avg'), h('th', null, 'Trend'), h('th', null, 'Last check-in'), h('th', null, 'Next meeting'), h('th', { class: 'num' }, 'Waiting'), h('th', { class: 'num' }, 'Follow-ups'))),
         tbody)) : h('p', { class: 'empty' }, 'No students yet. Choose “+ Add student” to begin.')),
     inactive.length ? h('div', { class: 'card' }, h('h3', null, 'Inactive students'),
       inactive.map(function (st) { return h('div', null, h('button', { class: 'link', onclick: function () { go('student', st.id); } }, st.name)); })) : null);
@@ -596,6 +606,7 @@ function studentDialog(st) {
     team: h('textarea', { placeholder: 'Paras, counselors or case managers who may see this student\'s check-ins' }),
     days: h('select', null, [[0, 'Off — only when I ask'], [7, 'Every week'], [14, 'Every 2 weeks'], [30, 'Every month'], [45, 'Every 6 weeks'], [90, 'Every quarter']]
       .map(function (o) { return h('option', { value: o[0], selected: st && st.checkInDays === o[0] }, o[1]); })),
+    meeting: h('input', { type: 'date', value: st && st.meeting ? st.meeting : '' }),
     notes: h('textarea'),
     active: h('input', { type: 'checkbox', checked: st ? st.active : true }),
   };
@@ -607,13 +618,15 @@ function studentDialog(st) {
     h('label', { class: 'f' }, h('span', null, 'Accommodations ', h('small', null, '(one per line)')), f.acc),
     h('label', { class: 'f' }, h('span', null, 'Teachers’ emails ', h('small', null, '— they receive check-in requests')), f.teachers),
     h('label', { class: 'f' }, h('span', null, 'Team emails ', h('small', null, '— they can see all check-ins for this student')), f.team),
-    h('label', { class: 'f' }, h('span', null, 'Automatic check-ins'), f.days),
+    h('label', { class: 'f' }, h('span', null, 'Next meeting date'), f.meeting,
+      h('small', { style: 'display:block' }, 'Teachers are emailed for their input automatically before the meeting. Leave blank if none is scheduled.')),
+    h('label', { class: 'f' }, h('span', null, 'Recurring check-ins'), f.days),
     h('label', { class: 'f' }, h('span', null, 'Notes ', h('small', null, '(team only)')), f.notes),
     h('label', null, f.active, ' Active'));
   var dlg = dialog(st ? 'Edit student' : 'Add student', body, h('button', { class: 'btn', onclick: function (ev) {
     busy(ev.target, call('api_saveStudent', {
       id: st ? st.id : null, name: f.name.value, grade: f.grade.value, accommodations: f.acc.value.split('\n'),
-      teachers: f.teachers.value, team: f.team.value, checkInDays: Number(f.days.value), notes: f.notes.value, active: f.active.checked,
+      teachers: f.teachers.value, team: f.team.value, checkInDays: Number(f.days.value), meeting: f.meeting.value, notes: f.notes.value, active: f.active.checked,
     }), 'Saved.').then(function () { dlg.close(); }, function () {});
   } }, 'Save'));
 }
@@ -667,7 +680,8 @@ function viewStudent() {
       h('div', { class: 'card' }, h('h3', null, 'People'),
         h('div', null, h('b', null, 'Teachers: '), st.teachers.map(staffLabel).join(', ') || 'none'),
         h('div', null, h('b', null, 'Team: '), st.team.map(staffName).join(', ') || 'none'),
-        h('div', null, h('b', null, 'Automatic check-ins: '), st.checkInDays ? 'every ' + st.checkInDays + ' days' : 'off'))),
+        h('div', null, h('b', null, 'Next meeting: '), st.meeting ? meetText(st) + (st.meetingRequested === st.meeting ? ' · teachers have been asked for input' : meetDays(st) >= 0 ? ' · teachers will be asked automatically' : '') : 'not set'),
+        h('div', null, h('b', null, 'Recurring check-ins: '), st.checkInDays ? 'every ' + st.checkInDays + ' days' : 'off'))),
     h('div', { class: 'card' },
       h('div', { class: 'bar-actions', style: 'margin-bottom:4px' }, h('h3', { style: 'margin:0' }, 'Ratings over time'), h('span', { class: 'spacer' }), h('span', { class: 'noprint' }, mode)),
       h('p', { class: 'hint', style: 'margin:0' }, 'Weekly average of teacher ratings. 1 = significant concern, 5 = doing very well.'),
@@ -804,9 +818,10 @@ function viewAdmin() {
     ['Response Due (days)', 'Days teachers have to respond', 'number'],
     ['Reminder After (days)', 'Send a reminder after this many days (0 = never)', 'number'],
     ['Max Reminders', 'Most reminders per request', 'number'],
+    ['Request Info Before Meeting (days)', 'Email teachers for input this many days before a student’s meeting (0 = never)', 'number'],
     ['Student Name In Emails', 'How students are named in emails', ['first-initial', 'full', 'initials'], 'first-initial = “Avery E.”'],
     ['Notify Requester On Response', 'Email the requester when a teacher responds', ['Yes', 'No']],
-    ['Pause Automation', 'Pause reminders and automatic check-ins (vacations)', ['No', 'Yes']],
+    ['Pause Automation', 'Pause all automatic emails (vacations)', ['No', 'Yes']],
     ['Allowed Email Domain', 'Only allow staff emails ending in @', 'text', 'Leave blank to allow any address.'],
     ['Web App URL', 'Web app link used in emails', 'text', 'Filled in automatically the first time the app is opened.'],
   ];
