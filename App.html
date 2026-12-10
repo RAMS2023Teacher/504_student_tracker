@@ -51,7 +51,8 @@
   input[type=text], input[type=email], input[type=number], input[type=search], select, textarea {
     font: inherit; padding: 8px 10px; border: 1px solid #b8c1cc; border-radius: 8px; background: #fff; color: var(--ink); max-width: 100%; }
   textarea { width: 100%; min-height: 76px; }
-  label.f { display: block; margin-bottom: 14px; }
+  label.f, div.f { display: block; margin-bottom: 14px; }
+  input[type=date] { font: inherit; padding: 7px 10px; border: 1px solid #b8c1cc; border-radius: 8px; }
   label.f > span { display: block; font-weight: bold; margin-bottom: 4px; }
   label.f small, .hint { color: var(--muted); font-size: 14px; font-weight: normal; }
   label.f input[type=text], label.f input[type=email] { width: 100%; }
@@ -695,13 +696,43 @@ function sendDialog(ids) {
   } }, 'Send emails'));
 }
 
+/** Tick-box list of staff with a search box. selected = emails already chosen. */
+function peoplePicker(label, selected, filter) {
+  var people = (D.directory || []).filter(function (p) { return filter(p) || selected.indexOf(p.email) >= 0; });
+  selected.forEach(function (e) { if (!people.some(function (p) { return p.email === e; })) people.push({ email: e, name: staffName(e), subject: '', role: '' }); });
+  people.sort(function (a, b) { return a.name.localeCompare(b.name); });
+  var rows = people.map(function (p) {
+    var box = h('input', { type: 'checkbox', value: p.email, checked: selected.indexOf(p.email) >= 0, onchange: function () { count(); } });
+    return { box: box, text: (p.name + ' ' + p.email + ' ' + p.subject).toLowerCase(),
+      el: h('label', { style: 'display:block;padding:3px 0' }, box, ' ' + p.name + (p.subject ? ' (' + p.subject + ')' : ''), h('span', { class: 'muted' }, ' · ' + p.email)) };
+  });
+  var summary = h('span', { class: 'hint' });
+  var count = function () { var n = rows.filter(function (r) { return r.box.checked; }).length; summary.textContent = n + ' selected'; };
+  var search = h('input', { type: 'search', placeholder: 'Search ' + label.toLowerCase(), 'aria-label': 'Search ' + label.toLowerCase(), style: 'flex:1;min-width:150px', oninput: function () {
+    var q = search.value.trim().toLowerCase();
+    rows.forEach(function (r) { r.el.style.display = r.text.indexOf(q) >= 0 ? 'block' : 'none'; });
+  } });
+  count();
+  return {
+    el: h('div', { style: 'margin:4px 0 6px' },
+      h('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px' }, search, summary),
+      h('div', { 'data-picker': label, style: 'max-height:170px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px 10px' },
+        rows.length ? rows.map(function (r) { return r.el; }) : h('span', { class: 'muted' }, 'No staff have been added yet. Ask an admin to add them.'))),
+    // Keeps the existing order (the first team member is the one meeting requests come from); new picks go last.
+    get: function () {
+      var on = rows.filter(function (r) { return r.box.checked; }).map(function (r) { return r.box.value; });
+      return selected.filter(function (e) { return on.indexOf(e) >= 0; }).concat(on.filter(function (e) { return selected.indexOf(e) < 0; }));
+    },
+  };
+}
+
 function studentDialog(st) {
   var f = {
     name: h('input', { type: 'text', value: st ? st.name : '' }),
     grade: h('input', { type: 'text', value: st ? st.grade : '', style: 'width:100px' }),
     custom: h('input', { type: 'text', placeholder: 'Or type your own', style: 'flex:1;min-width:160px' }),
-    teachers: h('textarea', { placeholder: 'teacher1@school.org, teacher2@school.org' }),
-    team: h('textarea', { placeholder: 'Paras, counselors or case managers who may see this student\'s check-ins' }),
+    teachers: h('input', { type: 'text', placeholder: 'Add teachers not on the list, by email (comma separated)', style: 'width:100%' }),
+    team: h('input', { type: 'text', placeholder: 'Add team members not on the list, by email (comma separated)', style: 'width:100%' }),
     days: h('select', null, [[0, 'Off — only when I ask'], [7, 'Every week'], [14, 'Every 2 weeks'], [30, 'Every month'], [45, 'Every 6 weeks'], [90, 'Every quarter']]
       .map(function (o) { return h('option', { value: o[0], selected: st && st.checkInDays === o[0] }, o[1]); })),
     meeting: h('input', { type: 'date', value: st && st.meeting ? st.meeting : '' }),
@@ -720,7 +751,9 @@ function studentDialog(st) {
   };
   var addAcc = function (t) { t = String(t).trim(); if (t && chosen.indexOf(t) < 0) chosen.push(t); drawChosen(); };
   drawChosen();
-  if (st) { f.teachers.value = st.teachers.join(', '); f.team.value = st.team.join(', '); f.notes.value = st.notes; }
+  if (st) f.notes.value = st.notes;
+  var teacherPick = peoplePicker('Teachers', st ? st.teachers : [], function () { return true; });
+  var teamPick = peoplePicker('Team', st ? st.team : [D.me.email], function (p) { return p.role !== 'Teacher'; });
   if (st && st.checkInDays && [7, 14, 30, 45, 90].indexOf(st.checkInDays) < 0) f.days.appendChild(h('option', { value: st.checkInDays, selected: true }, 'Every ' + st.checkInDays + ' days'));
   var body = h('div', null,
     h('label', { class: 'f' }, h('span', null, 'Student name'), f.name),
@@ -729,8 +762,10 @@ function studentDialog(st) {
       poolSelect(addAcc, 'Add from the district list…'),
       h('div', { style: 'display:flex;gap:6px;margin-top:6px;flex-wrap:wrap' }, f.custom,
         h('button', { type: 'button', class: 'btn plain', onclick: function () { addAcc(f.custom.value); f.custom.value = ''; } }, 'Add'))),
-    h('label', { class: 'f' }, h('span', null, 'Teachers’ emails ', h('small', null, '— they receive check-in requests')), f.teachers),
-    h('label', { class: 'f' }, h('span', null, 'Team emails ', h('small', null, '— they can see all check-ins for this student')), f.team),
+    h('div', { class: 'f' }, h('span', { style: 'display:block;font-weight:bold' }, 'Teachers ', h('small', null, '— they receive check-in requests and see only their own answers')),
+      teacherPick.el, D.canInvite ? f.teachers : null),
+    h('div', { class: 'f' }, h('span', { style: 'display:block;font-weight:bold' }, 'Team ', h('small', null, '— special ed staff who can see all check-ins for this student')),
+      teamPick.el, D.canInvite ? f.team : null),
     h('label', { class: 'f' }, h('span', null, 'Next meeting date'), f.meeting,
       h('small', { style: 'display:block' }, 'Teachers are emailed for their input automatically before the meeting. Leave blank if none is scheduled.')),
     h('label', { class: 'f' }, h('span', null, 'Recurring check-ins'), f.days),
@@ -739,7 +774,8 @@ function studentDialog(st) {
   var dlg = dialog(st ? 'Edit student' : 'Add student', body, h('button', { class: 'btn', onclick: function (ev) {
     busy(ev.target, call('api_saveStudent', {
       id: st ? st.id : null, name: f.name.value, grade: f.grade.value, accommodations: chosen.concat(f.custom.value.trim() && chosen.indexOf(f.custom.value.trim()) < 0 ? [f.custom.value.trim()] : []),
-      teachers: f.teachers.value, team: f.team.value, checkInDays: Number(f.days.value), meeting: f.meeting.value, notes: f.notes.value, active: f.active.checked,
+      teachers: teacherPick.get().concat(f.teachers.value ? [f.teachers.value] : []).join(','),
+      team: teamPick.get().concat(f.team.value ? [f.team.value] : []).join(','), checkInDays: Number(f.days.value), meeting: f.meeting.value, notes: f.notes.value, active: f.active.checked,
     }), function (res) { return 'Saved.' + (res.added && res.added.length ? ' New people who can now sign in: ' + res.added.join(', ') + '. Check these are staff addresses.' : ''); })
       .then(function () { dlg.close(); }, function () {});
   } }, 'Save'));
@@ -936,7 +972,8 @@ function viewAdmin() {
     ['Student Name In Emails', 'How students are named in emails', ['first-initial', 'full', 'initials'], 'first-initial = “Avery E.”'],
     ['Notify Requester On Response', 'Email the requester when a teacher responds', ['Yes', 'No']],
     ['Pause Automation', 'Pause all automatic emails (vacations)', ['No', 'Yes']],
-    ['Only Admins Add People', 'Only admins can give new people access', ['Yes', 'No'], 'Yes = case managers can only pick people an admin has already added. No = typing a new email on a student adds that person.'],
+    ['Admins See All Students', 'Admins can see every student', ['No', 'Yes'], 'No = admins manage staff and settings only, and see a student only if they are on that student’s team.'],
+    ['Only Admins Add People', 'Only admins can give new people access', ['Yes', 'No'], 'Yes = special ed teachers can only pick people an admin has already added. No = they can also add a new person by email.'],
     ['Backups To Keep', 'Number of daily backup copies to keep', 'number'],
     ['Allowed Email Domain', 'Only allow staff emails ending in @', 'text', 'Leave blank to allow any address.'],
     ['Block Emails Containing', 'Never give access to emails containing', 'text', 'Use this to keep student accounts out. Comma separated, for example: student, 27, 28, 29'],
@@ -952,9 +989,10 @@ function viewAdmin() {
   }));
   return h('div', null,
     h('h2', null, 'Staff & settings'),
-    h('p', { class: 'sub' }, 'Only people listed here can open the app. Teachers see only their own check-ins; team members see the students they are assigned to; admins see everything.'),
+    h('p', { class: 'sub' }, 'Only people listed here can open the app. Teachers see only their own check-ins. Special ed teachers see only the students whose team they are on. Admins manage this list and the settings' + (D.settings && /^y/i.test(D.settings['Admins See All Students']) ? ', and can see every student.' : '; they do not see student information unless they are on that student’s team.')),
     h('div', { class: 'card' },
       h('div', { class: 'bar-actions' }, h('h3', { style: 'margin:0' }, 'Staff'), h('span', { class: 'spacer' }),
+        h('button', { class: 'btn plain', onclick: bulkDialog }, 'Paste a list'),
         h('button', { class: 'btn', onclick: function () { staffDialog(null); } }, '+ Add person')),
       h('div', { class: 'tablewrap' }, h('table', null,
         h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', null, 'Email'), h('th', null, 'Role'), h('th', null, 'Subject'), h('th', null, 'Access'), h('th'))),
@@ -996,11 +1034,23 @@ function listsCard() {
       busy(ev.target, call('api_saveLists', { accommodations: acc.value, strengths: str.value, weaknesses: weak.value }), 'Quick lists saved.').catch(function () {});
     } }, 'Save quick lists'));
 }
+function bulkDialog() {
+  var text = h('textarea', { style: 'min-height:180px', placeholder: 'One person per line:\njsmith@school.org\nmlee@school.org, Maria Lee, Math' });
+  var role = h('select', null, ['Teacher', 'Special Ed Teacher'].map(function (r) { return h('option', { value: r }, r); }));
+  var body = h('div', null,
+    h('label', { class: 'f' }, h('span', null, 'School emails ', h('small', null, '— one per line; name and subject are optional, separated by commas')), text),
+    h('label', { class: 'f' }, h('span', null, 'Add them all as'), role));
+  var dlg = dialog('Paste a list of staff', body, h('button', { class: 'btn', onclick: function (ev) {
+    busy(ev.target, call('api_addStaffBulk', { text: text.value, role: role.value }), function (res) {
+      return 'Added ' + res.added + ' ' + (res.added === 1 ? 'person' : 'people') + '.' + (res.skipped ? ' ' + res.skipped + ' were already on the list.' : '');
+    }).then(function () { dlg.close(); }, function () {});
+  } }, 'Add people'));
+}
 function staffDialog(p) {
   var f = {
     email: h('input', { type: 'email', value: p ? p.email : '', disabled: !!p }),
     name: h('input', { type: 'text', value: p ? p.name : '' }),
-    role: h('select', null, ['Teacher', 'Case Manager', 'Admin'].map(function (r) { return h('option', { value: r, selected: p && p.role === r }, r); })),
+    role: h('select', null, ['Teacher', 'Special Ed Teacher', 'Admin'].map(function (r) { return h('option', { value: r, selected: p && p.role === r }, r); })),
     subject: h('input', { type: 'text', value: p ? p.subject : '' }),
     active: h('input', { type: 'checkbox', checked: p ? p.active : true }),
   };
@@ -1008,7 +1058,7 @@ function staffDialog(p) {
     h('label', { class: 'f' }, h('span', null, 'School email'), f.email),
     h('label', { class: 'f' }, h('span', null, 'Name'), f.name),
     h('label', { class: 'f' }, h('span', null, 'Role'), f.role,
-      h('small', { style: 'display:block' }, 'Teacher: answers check-ins. Case Manager (special ed teachers, paras, counselors): manages assigned students. Admin: sees everything.')),
+      h('small', { style: 'display:block' }, 'Teacher: answers check-ins about their own students. Special Ed Teacher (also paras, counselors): creates students, picks their teachers, collects the check-ins. Admin: manages this staff list and the settings.')),
     h('label', { class: 'f' }, h('span', null, 'Subject ', h('small', null, '(optional, shown on charts)')), f.subject),
     h('label', null, f.active, ' Can sign in'));
   var dlg = dialog(p ? 'Edit person' : 'Add person', body, h('button', { class: 'btn', onclick: function (ev) {

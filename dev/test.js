@@ -36,13 +36,13 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
   await page.fill('dialog input[placeholder="Or type your own"]', '=HYPERLINK("x")');
   await page.click('dialog button:text-is("Add")');
   await page.click('dialog button[aria-label="Remove Preferential seating"]');
-  await page.fill('dialog textarea >> nth=0', 't1@school.example, t2@school.example');
-  await page.fill('dialog textarea >> nth=1', 'para@school.example');
+  await page.fill('dialog input[placeholder^="Add teachers not on the list"]', 't1@school.example, t2@school.example');
+  await page.fill('dialog input[placeholder^="Add team members not on the list"]', 'para@school.example');
   await page.click('dialog button:has-text("Save")');
   await page.waitForSelector('text=New people who can now sign in: t1@school.example, t2@school.example, para@school.example');
   ok(await page.locator('tbody tr').count() === 5, 'new student appears');
   const staff = await page.evaluate(() => readTable_('Staff').map(s => s.Email + ':' + s.Role));
-  ok(staff.includes('t1@school.example:Teacher') && staff.includes('para@school.example:Case Manager'), 'typed emails were added to Staff');
+  ok(staff.includes('t1@school.example:Teacher') && staff.includes('para@school.example:Special Ed Teacher'), 'typed emails were added to Staff');
 
   // wrong-domain email is refused
   const bad = await page.evaluate(() => { try { api_saveStudent({ name: 'X', teachers: 'a@gmail.com' }); return 'saved'; } catch (e) { return e.message; } });
@@ -129,7 +129,7 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
   // only admins can give new people access
   const lock = await page.evaluate(() => {
     const id = readTable_('Students').pop()['Student ID'];
-    const base = { id, name: 'Test Kid', accommodations: ['Extended time on assessments'], team: 'para@school.example' };
+    const base = { id, name: 'Test Kid', accommodations: ['Extended time on assessments'], team: 'para@school.example, coordinator@school.example' };
     let fresh; try { api_saveStudent(Object.assign({ teachers: 't1@school.example, newbie@school.example' }, base)); fresh = 'saved'; } catch (e) { fresh = e.message; }
     let known; try { api_saveStudent(Object.assign({ teachers: 't1@school.example, t2@school.example' }, base)); known = 'saved'; } catch (e) { known = e.message; }
     return { fresh, known, staff: readTable_('Staff').some(s => s.Email === 'newbie@school.example') };
@@ -145,6 +145,40 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
   ok(copied.a0 === '2' && copied.u0 === 'Sometimes' && copied.o === 'Graphic organizers', 'last answers are copied into the form');
   const listsDenied = await page.evaluate(() => { try { api_saveLists({ strengths: 'x' }); return 'saved'; } catch (e) { return e.message; } });
   ok(listsDenied === 'Admins only.', 'only admins can change the quick lists');
+
+  // special ed teacher picks teachers from the staff list; admin pastes a list
+  await as('coordinator@school.example', 'admin');
+  await page.click('button:has-text("Paste a list")');
+  await page.fill('dialog textarea', 'newt1@school.example\nnewt2@school.example, Nora Two, Art\nt1@school.example');
+  await page.click('dialog button:has-text("Add people")');
+  await page.waitForSelector('text=Added 2 people. 1 were already on the list.');
+  await as('para@school.example', 'students');
+  await page.click('button.link:has-text("Test Kid")');
+  await page.click('button:text-is("Edit")');
+  ok(await page.locator('dialog input[placeholder^="Add teachers not on the list"]').count() === 0, 'special ed teacher cannot type in new people');
+  ok(await page.locator('[data-picker=Teachers] input:checked').count() === 2, 'current teachers are ticked in the picker');
+  ok(await page.locator('[data-picker=Team] label:has-text("Nora Two")').count() === 0 && await page.locator('[data-picker=Teachers] label:has-text("Nora Two (Art)")').count() === 1, 'team picker lists only special ed staff; teacher picker lists everyone');
+  await page.fill('dialog input[aria-label="Search teachers"]', 'nora');
+  await page.check('[data-picker=Teachers] label:has-text("Nora Two") input');
+  await page.click('dialog button:has-text("Save")');
+  await page.waitForSelector('text=Saved.');
+  const picked = await page.evaluate(() => readTable_('Students').pop().Teachers);
+  ok(picked === 't1@school.example, t2@school.example, newt2@school.example', 'picked teacher saved: ' + picked);
+  await page.evaluate(() => { const st = readTable_('Students').pop(); updateRow_('Students', st._row, { Teachers: 't1@school.example, t2@school.example' }); });
+
+  // an admin manages people but does not see students unless on the team
+  const adm = await page.evaluate(() => {
+    appendRow_('Staff', { Email: 'office@school.example', Name: 'Office Admin', Role: 'Admin', Subject: '', Active: 'Yes' });
+    window.MOCK_USER = 'office@school.example'; resetMemo_();
+    const d = api_data();
+    let act; try { api_sendRequests({ studentIds: ['SAMPLE-1'] }); act = 'sent'; } catch (e) { act = e.message; }
+    saveSettingValue_('Admins See All Students', 'Yes'); resetMemo_();
+    const all = api_data().students.length;
+    saveSettingValue_('Admins See All Students', 'No');
+    return { students: d.students.length, responses: d.responses.length, staff: d.staffList.length > 5, act, all };
+  });
+  ok(adm.students === 0 && adm.responses === 0 && adm.staff && /Choose at least one student you manage/.test(adm.act), 'an admin who is not on any team manages staff but sees no student data');
+  ok(adm.all === 5, 'the "admins see every student" setting restores the overview');
 
   // stranger
   await as('nobody@school.example', 'mine');

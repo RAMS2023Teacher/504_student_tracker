@@ -8,7 +8,7 @@ A simple replacement for the shared Google Doc that special ed teachers use to c
 - **Accommodation bank**: when setting up a student you pick accommodations from a drop-down grouped by category (seeded from the Holliston DCAP secondary-level lists), or type your own. Admins edit the bank and the phrases under *Staff & settings → Quick lists*.
 - **Meeting dates**: set each student's next meeting date. Teachers are emailed for their input automatically 10 days before (changeable in Settings), once per meeting, with the reply due the day before.
 - **Automatic**: reminders for unanswered requests, optional recurring check-ins per student (weekly, every 2 weeks, monthly…), and an email to the student's team when a teacher flags a concern.
-- **Private by email**: only people you add by school email can open it. Teachers see only their own check-ins; team members see only their assigned students; admins see everything.
+- **Private by email**: only people an admin has added by school email can open it. Teachers see only their own check-ins. Special ed teachers see only the students whose team they are on. Admins manage the staff list and settings, and do not see student information unless they are on that student's team.
 - **Data over time**: per-student trend charts, a printable progress report for 504 meetings, school-wide analysis, and CSV download.
 
 Everything runs inside your school Google account (one Google Sheet + Apps Script). No server, no cost, no outside service.
@@ -47,20 +47,26 @@ To update later:
 - **Teacher drafts.** A check-in a teacher has started is kept in their browser until they submit it, so a closed tab or dropped connection does not lose their typing.
 - Backup copies contain student data. Keep the backup folder unshared, like the spreadsheet itself.
 
-## Everyday use
+## How it works, step by step
 
-| Who | What they do |
-|---|---|
-| Admin | *Staff & settings*: add people by email, set reminder timing, pause automation over vacations. |
-| Special ed teacher / case manager / para | *Students*: add students (accommodations, teachers' emails, team emails), request check-ins, read results, mark follow-ups done. |
-| Teacher | Click the email link → fill in the form. *My check-ins* lists anything waiting and their students' accommodations. |
+1. **The admin** installs the app, then opens *Staff & settings* and adds everyone: **Paste a list** takes one school email per line (teachers in one go, special ed teachers in another). Nobody else can sign in.
+2. **Each special ed teacher** opens *Students → + Add student*, picks the accommodations from the district list, ticks that student's **teachers** from the staff list, and sets the next meeting date. The special ed teacher is on the student's team automatically and can tick colleagues (paras, counselors) to share it with.
+3. **Requests go out** — when the special ed teacher clicks *Request check-ins*, automatically before a meeting, or on a recurring schedule.
+4. **Teachers** click the link in the email, sign in with their school Google account, and answer in a couple of minutes.
+5. **The special ed teacher** reads the results on the student's page: strengths and weaknesses from each teacher, which accommodations are being used, and the trend over time.
 
-**Who can get in:** the person who installs it is the Admin. Only people an admin has added by school email can sign in — there is no sign-up and no way for anyone else to join. When an admin types a new teacher's email on a student, that teacher is added automatically; case managers can only pick people already on the staff list (changeable in Settings). To remove someone, untick **Can sign in** under *Staff & settings*.
+| Role | Can do | Can see |
+|---|---|---|
+| Admin | Add and remove staff, change settings and quick lists, run backups | The staff list. Students only if on that student's team (changeable in Settings) |
+| Special Ed Teacher (also paras, counselors) | Create students, pick their teachers, request check-ins, mark follow-ups done | Everything for students whose team they are on — nothing for anyone else's |
+| Teacher | Answer check-ins, share an update | Their own students' names, grades and accommodations, and their own answers |
+
+**Who can get in:** the person who installs it is the Admin. Only people an admin has added by school email can sign in — there is no sign-up and no way for anyone else to join. Special ed teachers pick a student's teachers from the staff list and cannot add new people themselves (changeable in Settings). To remove someone, untick **Can sign in** under *Staff & settings*.
 
 ## Privacy notes
 
 - Access is checked on every request against the **Staff** tab, using the person's Google sign-in. Links in emails do not work without signing in as the right person.
-- Keep the spreadsheet itself unshared. Anyone with access to the sheet can see everything.
+- Keep the spreadsheet itself unshared. Anyone with access to the sheet can see everything — this is the one place all the data sits together, so the account that owns it matters. A shared office or department account that nobody uses day to day is a better owner than one teacher's personal Drive.
 - Emails name students as "First L." by default and never include teacher comments (changeable in Settings).
 - Only addresses in your school's domain can be added (changeable in Settings).
 - **Students cannot see anything**: only emails on the Staff list get in. For a hard stop, fill in *Settings → Never give access to emails containing* with whatever marks a student address at your school (for example graduation years). Matching addresses can never be added or sign in, even by mistake.

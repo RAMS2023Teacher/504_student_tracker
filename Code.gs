@@ -69,6 +69,7 @@ const DEFAULT_SETTINGS = {
   'Student Name In Emails': 'first-initial', // first-initial | full | initials
   'Notify Requester On Response': 'Yes',
   'Pause Automation': 'No',
+  'Admins See All Students': 'No', // No = an admin manages staff and settings but sees only students whose team they are on
   'Only Admins Add People': 'Yes', // Yes = only people an admin has already added can be put on a student
   'Backups To Keep': 30,
   'Allowed Email Domain': '',
@@ -76,7 +77,7 @@ const DEFAULT_SETTINGS = {
   'Web App URL': '',
 };
 
-const ROLES = ['Admin', 'Case Manager', 'Teacher'];
+const ROLES = ['Admin', 'Special Ed Teacher', 'Teacher'];
 const MAX_TEXT = 4000;
 
 // ---------------------------------------------------------------------------
@@ -239,13 +240,20 @@ function api_data() {
     me: me,
     school: String(setting_('School Name')),
     areas: areas_(),
-    canAddStudents: isAdmin || me.role === 'Case Manager',
+    canAddStudents: isAdmin || me.role === 'Special Ed Teacher',
+    canInvite: isAdmin || !isYes_(setting_('Only Admins Add People')),
     students: students,
     requests: requests,
     responses: responses,
     lists: lists_ready_(),
     staff: staff,
   };
+  if (out.canAddStudents) {
+    // The staff list a special ed teacher picks a student's teachers and team from.
+    out.directory = staffRows.filter(function (s) { return isYes_(s.Active); }).map(function (s) {
+      return { email: norm_(s.Email), name: String(s.Name || nameFromEmail_(s.Email)), subject: String(s.Subject || ''), role: role_(s.Role) };
+    });
+  }
   if (isAdmin) {
     out.staffList = staffRows.map(function (s) {
       return { email: norm_(s.Email), name: String(s.Name || ''), role: role_(s.Role), subject: String(s.Subject || ''), active: isYes_(s.Active) };
@@ -352,7 +360,7 @@ function api_resolveFollowUp(responseId) {
 function api_saveStudent(p) {
   const me = me_();
   p = p || {};
-  if (me.role !== 'Admin' && me.role !== 'Case Manager') throw new Error('Only case managers and admins can edit students.');
+  if (me.role !== 'Admin' && me.role !== 'Special Ed Teacher') throw new Error('Only special ed teachers and admins can edit students.');
   return withLock_(function () {
     const rows = readTable_('Students');
     const existing = p.id ? rows.find(function (r) { return String(r['Student ID']) === String(p.id); }) : null;
@@ -362,7 +370,7 @@ function api_saveStudent(p) {
     if (!name) throw new Error('Student name is required.');
     const teachers = checkEmails_(p.teachers);
     const team = checkEmails_(p.team);
-    if (me.role !== 'Admin' && team.indexOf(me.email) < 0) team.push(me.email);
+    if (!seesAll_(me) && team.indexOf(me.email) < 0) team.push(me.email); // whoever creates a student stays on its team
     if (me.role !== 'Admin' && isYes_(setting_('Only Admins Add People'))) {
       const known = {};
       readTable_('Staff').forEach(function (r) { if (isYes_(r.Active)) known[norm_(r.Email)] = true; });
@@ -383,7 +391,7 @@ function api_saveStudent(p) {
       obj['Student ID'] = id;
       appendRow_('Students', obj);
     }
-    const added = ensureStaff_(teachers, 'Teacher').concat(ensureStaff_(team, 'Case Manager'));
+    const added = ensureStaff_(teachers, 'Teacher').concat(ensureStaff_(team, 'Special Ed Teacher'));
     return { ok: true, id: id, added: added };
   });
 }
@@ -401,6 +409,29 @@ function api_saveStaff(p) {
     const row = readTable_('Staff').find(function (s) { return norm_(s.Email) === email; });
     if (row) updateRow_('Staff', row._row, obj); else appendRow_('Staff', obj);
     return { ok: true };
+  });
+}
+
+/** Admin pastes a list of people. One per line: email, optional name, optional subject (comma or tab separated). */
+function api_addStaffBulk(p) {
+  const me = me_();
+  if (me.role !== 'Admin') throw new Error('Admins only.');
+  p = p || {};
+  return withLock_(function () {
+    const role = role_(p.role);
+    const have = staffMap_();
+    const rows = [];
+    let skipped = 0;
+    String(p.text || '').split(/\r?\n/).forEach(function (line) {
+      const parts = line.split(/[,\t]/).map(function (x) { return x.trim(); });
+      if (!parts[0]) return;
+      const email = checkEmails_([parts[0]])[0];
+      if (have[email]) { skipped++; return; }
+      have[email] = true;
+      rows.push({ Email: email, Name: text_(parts[1], 120) || nameFromEmail_(email), Role: role, Subject: text_(parts[2], 80), Active: 'Yes' });
+    });
+    appendRows_('Staff', rows);
+    return { ok: true, added: rows.length, skipped: skipped };
   });
 }
 
@@ -693,10 +724,13 @@ function me_() {
 
 /** 'team' = sees everything for the student; 'teacher' = sees only their own check-ins. */
 function accessLevel_(me, student) {
-  if (me.role === 'Admin' || student.team.indexOf(me.email) >= 0) return 'team';
+  if (seesAll_(me) || student.team.indexOf(me.email) >= 0) return 'team';
   if (student.teachers.indexOf(me.email) >= 0) return 'teacher';
   return null;
 }
+
+/** Admins manage people and settings. They only see every student if "Admins See All Students" is switched on. */
+function seesAll_(me) { return me.role === 'Admin' && isYes_(setting_('Admins See All Students')); }
 
 function teamStudent_(me, studentId) {
   const row = readTable_('Students').find(function (r) { return String(r['Student ID']) === String(studentId); });
@@ -922,7 +956,11 @@ function withLock_(fn) {
 
 function norm_(v) { return String(v === undefined || v === null ? '' : v).trim().toLowerCase(); }
 function isYes_(v) { return v === true || /^(y|yes|true|1)$/i.test(String(v).trim()); }
-function role_(v) { const m = ROLES.filter(function (r) { return norm_(r) === norm_(v); }); return m[0] || 'Teacher'; }
+function role_(v) {
+  if (norm_(v) === 'case manager') return 'Special Ed Teacher'; // older name for the same role
+  const m = ROLES.filter(function (r) { return norm_(r) === norm_(v); });
+  return m[0] || 'Teacher';
+}
 function emails_(v) { return String(v || '').split(/[\s,;]+/).map(norm_).filter(String); }
 function lines_(v) {
   const arr = Array.isArray(v) ? v : String(v || '').split(/\r?\n/);
